@@ -21,6 +21,7 @@ export type Mark = Static<typeof Mark>;
 
 /** The page as it was when it was held still: its picture as a data address, and what it showed where. */
 export const StillPage = obj({
+	id: str(),
 	address: str(),
 	width: int({ min: 1 }),
 	height: int({ min: 1 }),
@@ -29,14 +30,19 @@ export const StillPage = obj({
 });
 export type StillPage = Static<typeof StillPage>;
 
+/** What the picture that is sent shows: the page around the marks, all of it, or at least a part chosen by hand. */
+const Shows = union([lit("marks"), lit("page"), Area]);
+export type Shows = Static<typeof Shows>;
+
 /**
- * What a person adds to a still page, with the id it will be sent under, so that sending the same twice counts once.
- * `kept` is the part of the page that is sent: all of it when `null`.
+ * What a person adds to the still page `still`, with the id it will be sent under, so that sending the same twice counts
+ * once.
  */
 export const Drawing = obj({
+	still: str(),
 	requestId: str(),
 	marks: arr(Mark, { max: MOST_MARKS }),
-	kept: nullable(Area),
+	shows: Shows,
 	sentence: str({ max: 4000 }),
 	session: nullable(SessionId),
 });
@@ -99,9 +105,38 @@ export function isSlip({ width, height }: Area): boolean {
 	return width < 4 && height < 4;
 }
 
-/** Whether nothing of `mark` is in the part of the page that is sent. */
-export function isCutOff(mark: Mark, kept: Area | null): boolean {
-	return kept !== null && !meets(areaOf(mark), kept);
+/** How much of the page is shown around the marks, so that an agent sees where they are. */
+const ROOM = 160;
+/** What a mark's line, and the number beside it, take up around it. */
+const LINE_ROOM = 12;
+/** The room the words drawn on the picture have at most, and that of one of their lines. */
+export const WORDS_ROOM = { width: 296, line: 20 };
+
+/** The part of `page` the picture shows. No mark is ever left out of it. */
+export function sentArea(
+	{ marks, shows }: Pick<Drawing, "marks" | "shows">,
+	page: Pick<StillPage, "width" | "height">,
+): Area {
+	const all = { left: 0, top: 0, width: page.width, height: page.height };
+	if (shows === "page" || (shows === "marks" && marks.length === 0)) return all;
+	const room = shows === "marks" ? ROOM : LINE_ROOM;
+	const drawn = marks.map((mark) => {
+		const { left, top, width, height } = mark.kind === "words" ? wordsArea(mark, page.width) : areaOf(mark);
+		return { left: left - room, top: top - room, width: width + 2 * room, height: height + 2 * room };
+	});
+	const areas = shows === "marks" ? drawn : [shows, ...drawn];
+	const left = Math.min(...areas.map((area) => area.left));
+	const top = Math.min(...areas.map((area) => area.top));
+	const right = Math.max(...areas.map((area) => area.left + area.width));
+	const bottom = Math.max(...areas.map((area) => area.top + area.height));
+	return overlap(all, { left, top, width: right - left, height: bottom - top });
+}
+
+/** The most room the words of a mark can take: how wide letters are is only known where they are painted. */
+function wordsArea({ at, text }: Extract<Mark, { readonly kind: "words" }>, pageWidth: number): Area {
+	const lines = text.split("\n").reduce((count, line) => count + Math.ceil((line.length + 1) / 20), 0);
+	const left = Math.max(0, Math.min(at.x, pageWidth - WORDS_ROOM.width));
+	return { left, top: at.y, width: WORDS_ROOM.width, height: lines * WORDS_ROOM.line };
 }
 
 /** The shortest words for where `mark` is: the named part right around it, or the nearest one. */
@@ -116,20 +151,20 @@ export function shortPlace(mark: Mark, parts: readonly Part[]): string {
 
 /** What the agent reads with the picture: the person's sentence, then the page and each mark with what is under it. */
 export function drawingMessage(
-	{ marks, kept, sentence }: Pick<Drawing, "marks" | "kept" | "sentence">,
-	{ address, width, height, parts }: Omit<StillPage, "picture">,
+	{ marks, shows, sentence }: Pick<Drawing, "marks" | "shows" | "sentence">,
+	{ address, width, height, parts }: Omit<StillPage, "id" | "picture">,
 ): string {
-	// What was cut off stays out of the words too.
-	const shown =
-		kept === null ? parts : parts.map((part) => (isShown(part, kept) ? part : { ...part, name: "", mark: "" }));
-	const size = `${width} × ${height} px`;
-	const cut = kept === null ? "" : ` It was cut to ${areaWords(kept)}.`;
-	const lines = marks.flatMap((mark, index) =>
-		isCutOff(mark, kept) ? [] : [`${index + 1}. ${markWords(mark)}\n${placeWords(targetOf(mark), shown)}`],
-	);
+	const sent = sentArea({ marks, shows }, { width, height });
+	const isWhole = sent.width === width && sent.height === height;
+	// What is open on a page is in the address too: a file's path, in the piece that starts with this.
+	const shownAddress = isWhole ? address : (address.split("/-/")[0] ?? "");
+	const lines = marks.map((mark, index) => {
+		const target = targetOf(mark);
+		return `${index + 1}. ${markWords(mark)}\n${placeWords(target, withoutUnseen(parts, { sent, target }))}`;
+	});
 	return [
 		sentence.trim(),
-		`The picture is a page of Pi Roam with my drawing on it. The page was ${size}, at \`${address}\`.${cut}`,
+		`The picture is a page of Pi Roam with my drawing on it. The page was ${width} × ${height} px, at \`${shownAddress}\`.${isWhole ? "" : ` The picture shows ${areaWords(sent)} of it.`}`,
 		...(lines.length === 0
 			? []
 			: [
@@ -141,9 +176,19 @@ export function drawingMessage(
 		.join("\n\n");
 }
 
-function isShown({ area }: Part, kept: Area): boolean {
-	const { width, height } = overlap(area, kept);
-	return width > 0 && height > 0;
+/**
+ * `parts` without the names of those not all in the picture: what was left out of it stays out of the words. What
+ * `target` lies in keeps its name, and a part partly shown the attribute it has in the markup.
+ */
+function withoutUnseen(
+	parts: readonly Part[],
+	{ sent, target }: { readonly sent: Area; readonly target: Area },
+): readonly Part[] {
+	return parts.map((part) => {
+		if (holds(sent, part.area) || holds(part.area, target)) return part;
+		const shared = overlap(part.area, sent);
+		return { ...part, name: "", mark: shared.width > 0 && shared.height > 0 ? part.mark : "" };
+	});
 }
 
 function markWords(mark: Mark): string {
@@ -254,16 +299,6 @@ function holds(outer: Area, inner: Area): boolean {
 		outer.top <= inner.top &&
 		outer.left + outer.width >= inner.left + inner.width &&
 		outer.top + outer.height >= inner.top + inner.height
-	);
-}
-
-/** Whether the two touch: a spot has no size, so sharing an edge counts. */
-function meets(one: Area, other: Area): boolean {
-	return (
-		one.left <= other.left + other.width &&
-		other.left <= one.left + one.width &&
-		one.top <= other.top + other.height &&
-		other.top <= one.top + one.height
 	);
 }
 

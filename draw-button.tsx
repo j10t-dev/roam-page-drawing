@@ -36,13 +36,13 @@ export const DrawCommand: Command = {
 /** The page held still, kept in the browser until the drawing on it is sent, so that a reload doesn't lose it. */
 const StillSlot = drawingWeb.pageSlot<StillPage | null>("still-page", {
 	initial: null,
-	stored: { version: 1, schema: nullable(StillPage), evict: "last" },
+	stored: { version: 2, schema: nullable(StillPage), evict: "last" },
 });
 
 /** What was drawn on it. Apart from the page's picture, which is large and doesn't change. */
 const DrawingSlot = drawingWeb.pageSlot<Drawing | null>("drawing", {
 	initial: null,
-	stored: { version: 1, schema: nullable(Drawing), evict: "last" },
+	stored: { version: 2, schema: nullable(Drawing), evict: "last" },
 });
 
 const INFO = ["info"] as const;
@@ -58,7 +58,8 @@ export function DrawButton(): ReactNode {
 	const [shown, setShown] = useState(false);
 	const [sentTo, setSentTo] = useState<string>();
 	const holding = useAction();
-	const waits = still !== null && drawing !== null;
+	// Another tab may have held another page still since. And one with nothing on it is not worth an old page.
+	const waits = still !== null && drawing?.still === still.id && isBegun(drawing);
 
 	useEffect(() => {
 		if (sentTo === undefined) return;
@@ -70,10 +71,17 @@ export function DrawButton(): ReactNode {
 		if (shown || holding.pending) return;
 		setSentTo(undefined);
 		if (waits) return setShown(true);
-		const held = await holding.run(holdStill);
+		const held = await holding.run(() => holdStill(t("notShown")));
 		if (held.kind !== "done") return;
 		setStill(held.value);
-		setDrawing({ requestId: uuidv7(), marks: [], kept: null, sentence: "", session: open ?? null });
+		setDrawing({
+			still: held.value.id,
+			requestId: uuidv7(),
+			marks: [],
+			shows: "marks",
+			sentence: "",
+			session: open ?? null,
+		});
 		setShown(true);
 	};
 	useCommand(DrawCommand, start);
@@ -84,9 +92,8 @@ export function DrawButton(): ReactNode {
 		setDrawing(null);
 	};
 	const close = (): void => {
-		// Nothing was drawn or written: there is nothing to come back to.
-		if (drawing?.marks.length === 0 && drawing.sentence.trim() === "") drop();
-		else setShown(false);
+		if (drawing !== null && isBegun(drawing)) setShown(false);
+		else drop();
 	};
 	const said = sentTo !== undefined ? t("sentTo", sentTo) : holding.error && t("failed", holding.error);
 	return (
@@ -130,6 +137,11 @@ export function DrawButton(): ReactNode {
 	);
 }
 
+/** Whether anything was drawn or written: else there is nothing to come back to. */
+function isBegun({ marks, sentence }: Drawing): boolean {
+	return marks.length > 0 || sentence.trim() !== "";
+}
+
 /** The session the page shows now, if it shows one. */
 function useOpenSession(): SessionId | undefined {
 	const route = useRoute();
@@ -139,13 +151,13 @@ function useOpenSession(): SessionId | undefined {
 	return hold.held.data.info.kind === SessionWorkspace.name ? sessionOf(workspace) : undefined;
 }
 
-async function holdStill(): Promise<StillPage> {
+async function holdStill(notShown: string): Promise<StillPage> {
 	// A menu the button was pressed in closes first.
 	await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
 	const { clientWidth: width, clientHeight: height } = document.documentElement;
 	const address = `${location.pathname}${location.search}`;
 	// What is where, at the very moment the picture is of.
 	const parts = namedParts(document);
-	const picture = (await pagePicture()).toDataURL("image/png");
-	return { address, width, height, picture, parts };
+	const picture = (await pagePicture(notShown)).toDataURL("image/png");
+	return { id: uuidv7(), address, width, height, picture, parts };
 }

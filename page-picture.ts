@@ -4,16 +4,20 @@
 
 const SVG = "http://www.w3.org/2000/svg";
 
-/** The page as it shows in its window now. Fails when its styles can't be read again, as with the server away. */
-export async function pagePicture(): Promise<HTMLCanvasElement> {
+/**
+ * The page as it shows in its window now, with `notShown` written on each box it can't look into. Fails when its styles
+ * can't be read again, as with the server away.
+ */
+export async function pagePicture(notShown: string): Promise<HTMLCanvasElement> {
 	const page = document.documentElement;
 	const width = page.clientWidth;
 	const height = page.clientHeight;
 	// The page moves on while its styles are read, so what it shows is copied first.
 	const copy = copyOf(page);
-	const styles = (await Promise.all([...document.styleSheets, ...document.adoptedStyleSheets].map(styleText))).join(
-		"\n",
+	const sheets = [...document.styleSheets, ...document.adoptedStyleSheets].map((sheet) =>
+		styleText(sheet, { width, height }),
 	);
+	const styles = (await Promise.all(sheets)).join("\n");
 	await Promise.all([...copy.querySelectorAll("img")].map(holdPicture));
 
 	// A document of its own: the page's rules against styles written into it don't reach there.
@@ -26,6 +30,7 @@ export async function pagePicture(): Promise<HTMLCanvasElement> {
 	const style = drawn.createElementNS(SVG, "style");
 	style.textContent = `${styles}
 		* , *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important }
+		[data-not-shown]::after { content: ${JSON.stringify(notShown)} }
 		svg:root { font-size: ${getComputedStyle(page).fontSize} }`;
 	const frame = drawn.createElementNS(SVG, "foreignObject");
 	frame.setAttribute("width", "100%");
@@ -71,7 +76,15 @@ function writeState(live: Element, copy: Element): void {
 		copy.replaceWith(standIn(live, ""));
 		return;
 	}
-	if (live instanceof HTMLInputElement) copy.setAttribute("value", live.value);
+	if (live instanceof HTMLElement && live.shadowRoot !== null) {
+		copy.replaceWith(standIn(live, ""));
+		return;
+	}
+	if (live instanceof HTMLInputElement) {
+		copy.setAttribute("value", live.value);
+		copy.toggleAttribute("checked", live.checked);
+	}
+	if (live instanceof HTMLOptionElement) copy.toggleAttribute("selected", live.selected);
 	if (live instanceof HTMLTextAreaElement) copy.textContent = live.value;
 	// A browser leaves out what is far from the window, and a copy it hasn't laid out yet is.
 	if (copy instanceof HTMLElement && getComputedStyle(live).contentVisibility === "auto")
@@ -105,15 +118,25 @@ function scrollOf(live: Element): { readonly moved?: string; readonly bar: Recor
 	};
 }
 
-/** A picture in the place of `live`, as large, with its styles; `source` `""` leaves it an empty box. */
+/** A picture in the place of `live`, as large, with its styles; `source` `""`: a striped box that says it can't be shown. */
 function standIn(live: HTMLElement, source: string): HTMLElement {
 	const box = document.createElement(source === "" ? "div" : "img");
 	for (const { name, value } of live.attributes)
 		if (!["src", "srcdoc", "style"].includes(name)) box.setAttribute(name, value);
 	box.style.cssText = live.style.cssText;
 	setStyle(box, { width: `${live.offsetWidth}px`, height: `${live.offsetHeight}px` });
-	if (source === "") setStyle(box, { background: "repeating-linear-gradient(45deg, #8883 0 8px, #8881 8px 16px)" });
-	else box.setAttribute("src", source);
+	if (source !== "") {
+		box.setAttribute("src", source);
+		return box;
+	}
+	box.dataset.notShown = "";
+	setStyle(box, {
+		display: "grid",
+		"place-content": "center",
+		background: "repeating-linear-gradient(45deg, #8883 0 8px, #8881 8px 16px)",
+		color: "#999",
+		font: "16px sans-serif",
+	});
 	return box;
 }
 
@@ -139,7 +162,10 @@ async function holdPicture(image: HTMLImageElement): Promise<void> {
  * The rules of `sheet` as they were written: a browser's own account of them loses values that came from a variable.
  * Conditions on the window or the device are settled as they are now, as a picture has neither.
  */
-async function styleText(sheet: CSSStyleSheet): Promise<string> {
+async function styleText(
+	sheet: CSSStyleSheet,
+	shownIn: { readonly width: number; readonly height: number },
+): Promise<string> {
 	const written =
 		sheet.href === null
 			? [...sheet.cssRules].map(({ cssText }) => cssText).join("\n")
@@ -147,7 +173,7 @@ async function styleText(sheet: CSSStyleSheet): Promise<string> {
 	const settled = written.replace(/@media\s*([^{]+)\{/g, (_rule, condition: string) =>
 		matchMedia(condition.trim()).matches ? "@media all {" : "@media not all {",
 	);
-	const fonts = settled.replace(/@font-face\s*\{[^}]*\}/g, (face) => (isInUse(face) ? face : ""));
+	const fonts = inPixels(settled, shownIn).replace(/@font-face\s*\{[^}]*\}/g, (face) => (isInUse(face) ? face : ""));
 	const outside = new Set(
 		[...fonts.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].flatMap(([, address]) => address ?? []),
 	);
@@ -160,6 +186,28 @@ async function styleText(sheet: CSSStyleSheet): Promise<string> {
 			),
 	);
 	return held.reduce((text, [address, data]) => text.replaceAll(address, data ?? "data:,"), fonts);
+}
+
+/**
+ * `styles` with each length that is a share of the window in pixels. In a picture drawn larger or smaller than the
+ * window, such a length would be a share of the picture.
+ */
+export function inPixels(
+	styles: string,
+	{ width, height }: { readonly width: number; readonly height: number },
+): string {
+	const sides = {
+		w: width,
+		i: width,
+		h: height,
+		b: height,
+		min: Math.min(width, height),
+		max: Math.max(width, height),
+	};
+	return styles.replace(
+		/(?<![\w#.-])(-?(?:\d+\.?\d*|\.\d+))[sld]?v(min|max|[whib])\b/g,
+		(_length, share: string, side: keyof typeof sides) => `${(Number(share) * sides[side]) / 100}px`,
+	);
 }
 
 /** Whether the page shows text in the font `face` declares: only those are worth carrying along. */

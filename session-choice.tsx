@@ -43,7 +43,8 @@ export function SessionChoice({
 				const picked = choices.find(({ id }) => id === target.value);
 				if (picked !== undefined) onChoose(picked.id);
 			}}
-			value={session ?? ""}
+			// One that is gone, or not named yet, is no choice: else the list would show its first one.
+			value={chosen !== undefined || choices.some(({ id }) => id === session) ? (session ?? "") : ""}
 		>
 			<option disabled value="">
 				{t("chooseSession")}

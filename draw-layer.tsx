@@ -3,7 +3,7 @@
 
 import { Button, IconButton, SegmentedControl, TextArea } from "@earendil-works/elanor-react";
 import { CloseIcon, CloseSmallIcon, DeleteIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import styles from "./draw-layer.module.css";
 import {
 	areaBetween,
@@ -16,21 +16,25 @@ import {
 	MOST_MARKS,
 	type Point,
 	type StillPage,
+	sentArea,
 	shortPlace,
 	startedMark,
 } from "./drawing.ts";
 import { messages } from "./messages.ts";
-import { drawnPicture, paint, paintCut } from "./paint.ts";
+import type { Area } from "./page-parts.ts";
+import { drawnPicture, paint, paintUnsent, pngOf } from "./paint.ts";
 import { SendButton } from "./send-button.tsx";
 import { SessionChoice } from "./session-choice.tsx";
 
-const TOOLS = ["box", "arrow", "line", "words", "cut"] as const;
-type Tool = (typeof TOOLS)[number];
+const TOOLS = ["box", "arrow", "line", "words"] as const;
+/** What the pointer draws: a mark, or around the part to send. */
+type Tool = (typeof TOOLS)[number] | "part";
+const SHOWS = ["aroundMarks", "page", "chosen"] as const;
 
 /** What the pointer is drawing right now. */
 type Stroke =
 	| { readonly kind: "mark"; readonly mark: Mark }
-	| { readonly kind: "cut"; readonly from: Point; readonly to: Point };
+	| { readonly kind: "part"; readonly from: Point; readonly to: Point };
 
 /** The drawing on `still`. `onSent` gets the name of the session it went to. */
 export function DrawLayer({
@@ -56,19 +60,23 @@ export function DrawLayer({
 	const [stroke, setStroke] = useState<Stroke>();
 	const [writing, setWriting] = useState<number>();
 	const [sending, setSending] = useState(false);
-	const { kept, sentence, session } = drawing;
+	const sendButton = useRef<HTMLButtonElement>(null);
+	const { shows, sentence, session } = drawing;
 	// Words left blank are there only while they are being written: a reload may have left some.
 	const marks = drawing.marks.filter(
 		(mark, index) => index === writing || mark.kind !== "words" || mark.text.trim() !== "",
 	);
+
+	const sent = sentArea({ marks, shows }, still);
 
 	useEffect(() => dialog.current?.showModal(), []);
 	useEffect(() => {
 		const pen = canvas.current?.getContext("2d");
 		if (!pen || page === undefined) return;
 		paint(pen, { page, width: still.width, marks: stroke?.kind === "mark" ? [...marks, stroke.mark] : marks });
-		const cut = stroke?.kind === "cut" ? areaBetween(stroke.from, stroke.to) : kept;
-		if (cut !== null) paintCut(pen, cut);
+		// While a mark is drawn, nothing is dimmed under it.
+		if (stroke?.kind === "part") paintUnsent(pen, { sent: areaBetween(stroke.from, stroke.to), page: still });
+		else if (stroke === undefined) paintUnsent(pen, { sent, page: still });
 	});
 
 	const spotOf = (event: PointerEvent<HTMLCanvasElement>): Point => {
@@ -85,29 +93,28 @@ export function DrawLayer({
 		event.currentTarget.setPointerCapture(event.pointerId);
 		const at = spotOf(event);
 		setWriting(undefined);
-		if (tool === "cut") setStroke({ kind: "cut", from: at, to: at });
+		if (tool === "part") setStroke({ kind: "part", from: at, to: at });
 		else if (marks.length < MOST_MARKS) setStroke({ kind: "mark", mark: startedMark(tool, at) });
 	};
 	const move = (event: PointerEvent<HTMLCanvasElement>): void => {
-		if (stroke === undefined) return;
-		const to = spotOf(event);
-		setStroke(stroke.kind === "cut" ? { ...stroke, to } : { kind: "mark", mark: drawnTo(stroke.mark, to) });
+		if (stroke !== undefined && event.isPrimary) setStroke(strokeTo(stroke, spotOf(event)));
 	};
-	const release = (): void => {
+	const release = (event: PointerEvent<HTMLCanvasElement>): void => {
+		if (stroke === undefined || !event.isPrimary) return;
 		setStroke(undefined);
-		if (stroke === undefined) return;
-		if (stroke.kind === "cut") {
-			const area = areaBetween(stroke.from, stroke.to);
-			if (isSlip(area)) return;
-			onChange({ kept: area });
+		const ended = strokeTo(stroke, spotOf(event));
+		if (ended.kind === "part") {
+			const area = areaBetween(ended.from, ended.to);
+			if (area.width < 4 || area.height < 4) return;
+			onChange({ shows: area });
 			setTool("box");
 			return;
 		}
 		// Blank words from before went when this was pressed.
 		const before = marks.filter((mark) => mark.kind !== "words" || mark.text.trim() !== "");
-		if (stroke.mark.kind === "words") setWriting(before.length);
-		else if (isSlip(areaOf(stroke.mark))) return;
-		onChange({ marks: [...before, stroke.mark] });
+		if (ended.mark.kind === "words") setWriting(before.length);
+		else if (isSlip(areaOf(ended.mark))) return;
+		onChange({ marks: [...before, ended.mark] });
 	};
 	const takeBack = (index: number): void => {
 		setWriting(undefined);
@@ -127,10 +134,10 @@ export function DrawLayer({
 		>
 			<div className={styles.stage}>
 				<canvas
-					aria-label={t("page")}
+					aria-label={t("heldPage")}
 					className={styles.page}
 					height={page?.naturalHeight ?? still.height}
-					onPointerCancel={() => setStroke(undefined)}
+					onPointerCancel={(event) => event.isPrimary && setStroke(undefined)}
 					onPointerDown={press}
 					onPointerMove={move}
 					onPointerUp={release}
@@ -146,7 +153,7 @@ export function DrawLayer({
 						density="compact"
 						disabled={sending}
 						onValueChange={([next]) => setTool(TOOLS.find((known) => known === next) ?? tool)}
-						value={[tool]}
+						value={tool === "part" ? [] : [tool]}
 					>
 						{TOOLS.map((each) => (
 							<SegmentedControl.Item key={each} value={each}>
@@ -155,6 +162,30 @@ export function DrawLayer({
 						))}
 					</SegmentedControl.Root>
 					<span className={styles.gap} />
+					<SegmentedControl.Root
+						aria-label={t("shows")}
+						className={styles.shows}
+						density="compact"
+						disabled={sending}
+						onValueChange={([next]) => {
+							setTool(next === "chosen" ? "part" : "box");
+							if (next === "page") onChange({ shows: "page" });
+							if (next === "aroundMarks") onChange({ shows: "marks" });
+						}}
+						value={[
+							tool === "part" || typeof shows === "object"
+								? "chosen"
+								: shows === "page"
+									? "page"
+									: "aroundMarks",
+						]}
+					>
+						{SHOWS.map((each) => (
+							<SegmentedControl.Item key={each} value={each}>
+								{t(each)}
+							</SegmentedControl.Item>
+						))}
+					</SegmentedControl.Root>
 					<IconButton
 						aria-label={t("throwAway")}
 						density="compact"
@@ -176,20 +207,10 @@ export function DrawLayer({
 						<CloseIcon />
 					</IconButton>
 				</div>
-				{marks.length === 0 && kept === null ? null : (
+				{tool === "part" || marks.length === 0 ? (
+					<span className={styles.marks}>{t(tool === "part" ? "choosePart" : "drawHint")}</span>
+				) : (
 					<ul aria-label={t("marks")} className={styles.marks}>
-						{kept === null ? null : (
-							<li>
-								<Button
-									density="compact"
-									disabled={sending}
-									hierarchy="secondary"
-									onClick={() => onChange({ kept: null })}
-								>
-									{t("wholePage")}
-								</Button>
-							</li>
-						)}
 						{marks.map((mark, index) => (
 							// A mark is told apart by its number alone: two may be alike.
 							// biome-ignore lint/suspicious/noArrayIndexKey: the number is what the row shows and takes back.
@@ -210,7 +231,7 @@ export function DrawLayer({
 					</ul>
 				)}
 				{written?.kind === "words" && writing !== undefined ? (
-					<div className={styles.row}>
+					<div className={`${styles.row} ${styles.writing}`}>
 						<TextArea
 							aria-label={t("wordsLabel")}
 							// Opened by a press on the picture, to write there.
@@ -218,6 +239,7 @@ export function DrawLayer({
 							className={styles.text}
 							key={`words ${writing}`}
 							maxLength={500}
+							onKeyDown={(event) => isEnter(event) && setWriting(undefined)}
 							onValueChange={(text: string) => onChange({ marks: marks.with(writing, { ...written, text }) })}
 							placeholder={t("wordsHint")}
 							rows={1}
@@ -228,12 +250,14 @@ export function DrawLayer({
 						</Button>
 					</div>
 				) : (
-					<div className={styles.row}>
+					<div className={`${styles.row} ${styles.writing}`}>
+						{page === undefined ? null : <Preview marks={marks} page={page} sent={sent} width={still.width} />}
 						<TextArea
 							aria-label={t("sentence")}
 							className={styles.text}
 							key="sentence"
 							maxLength={4000}
+							onKeyDown={(event) => isEnter(event) && sendButton.current?.click()}
 							onValueChange={(next: string) => onChange({ sentence: next })}
 							placeholder={t("sentenceHint")}
 							readOnly={sending}
@@ -251,11 +275,12 @@ export function DrawLayer({
 							</Button>
 						) : (
 							<SendButton
+								button={sendButton}
 								key={session}
-								message={() => drawingMessage({ marks, kept, sentence }, still)}
+								message={() => drawingMessage({ marks, shows, sentence }, still)}
 								onSending={setSending}
 								onSent={onSent}
-								picture={() => drawnPicture(page, { width: still.width, marks, kept })}
+								picture={() => pngOf(drawnPicture(page, { width: still.width, marks, sent }))}
 								requestId={drawing.requestId}
 								session={session}
 							/>
@@ -264,6 +289,49 @@ export function DrawLayer({
 				)}
 			</div>
 		</dialog>
+	);
+}
+
+function strokeTo(stroke: Stroke, to: Point): Stroke {
+	return stroke.kind === "part" ? { ...stroke, to } : { kind: "mark", mark: drawnTo(stroke.mark, to) };
+}
+
+/** Whether `event` is the Enter that sends or keeps: not one with Shift, nor one that ends a word being composed. */
+function isEnter(event: KeyboardEvent): boolean {
+	if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return false;
+	event.preventDefault();
+	return true;
+}
+
+/** The picture that is sent, small. */
+function Preview({
+	page,
+	width,
+	marks,
+	sent,
+}: {
+	readonly page: HTMLImageElement;
+	readonly width: number;
+	readonly marks: readonly Mark[];
+	readonly sent: Area;
+}): ReactNode {
+	const { t } = useMessages(messages);
+	const canvas = useRef<HTMLCanvasElement>(null);
+	const scale = page.naturalWidth / width;
+	useEffect(() => {
+		const pen = canvas.current?.getContext("2d");
+		pen?.drawImage(drawnPicture(page, { width, marks, sent }), 0, 0);
+	});
+	return (
+		<canvas
+			aria-label={t("preview")}
+			className={styles.preview}
+			height={Math.ceil(sent.height * scale)}
+			ref={canvas}
+			role="img"
+			title={t("preview")}
+			width={Math.ceil(sent.width * scale)}
+		/>
 	);
 }
 

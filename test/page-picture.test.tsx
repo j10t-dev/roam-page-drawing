@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { namedParts } from "../page-parts.ts";
-import { pagePicture } from "../page-picture.ts";
+import { inPixels, pagePicture } from "../page-picture.ts";
 
 const RED = [255, 0, 0];
 const BLUE = [0, 0, 255];
@@ -47,7 +47,7 @@ describe("the picture of a page", () => {
 		});
 		await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
 
-		const picture = await pagePicture();
+		const picture = await pagePicture("█████");
 
 		assert.deepEqual(colourAt(picture, 50, 50), BLUE);
 	});
@@ -67,9 +67,39 @@ describe("the picture of a page", () => {
 		for (const list of document.querySelectorAll("[data-test-stage] > div")) list.scrollTo(0, list.scrollHeight);
 		await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
 
-		const picture = await pagePicture();
+		const picture = await pagePicture("█████");
 
 		assert.deepEqual(colourAt(picture, 50, 50), BLUE);
+	});
+
+	it("GIVEN lengths in parts of the window WHEN a picture of another size is made THEN they stay as long as they were", () => {
+		assert.equal(
+			inPixels(".a{height:calc(100dvh - 2.5vw);width:50vmin} .b-10vh{color:#10a}", { width: 2000, height: 1000 }),
+			".a{height:calc(1000px - 50px);width:500px} .b-10vh{color:#10a}",
+		);
+	});
+
+	it("GIVEN a ticked box and text behind a part's own wall WHEN the page is pictured THEN the tick is there and the other says it can't be shown", async () => {
+		await shown((stage) => {
+			const ticked = box(
+				"position: absolute; left: 0; top: 0; width: 100px; height: 100px; margin: 0; appearance: none",
+				"input",
+			) as HTMLInputElement;
+			ticked.type = "checkbox";
+			const styles = document.createElement("style");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("[data-test-stage] input:checked { background: blue }");
+			document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+			const walled = box("position: absolute; left: 200px; top: 0; width: 200px; height: 100px");
+			walled.attachShadow({ mode: "open" }).append("Draft");
+			stage.append(styles, ticked, walled);
+			ticked.checked = true;
+		});
+
+		const picture = await pagePicture("█████");
+
+		assert.deepEqual(colourAt(picture, 50, 50), BLUE);
+		assert.notDeepEqual(colourAt(picture, 390, 90), [255, 255, 255]);
 	});
 
 	it("GIVEN a canvas and a frame of another site WHEN the page is pictured THEN the drawing is there and the frame is an empty box", async () => {
@@ -91,10 +121,11 @@ describe("the picture of a page", () => {
 			);
 		});
 
-		const picture = await pagePicture();
+		const picture = await pagePicture("█████");
 
 		assert.deepEqual(colourAt(picture, 50, 50), GREEN);
-		assert.notDeepEqual(colourAt(picture, 250, 50), [255, 255, 255]);
+		// What it says is written across its middle.
+		assert.ok((colourAt(picture, 250, 50)[0] ?? 255) < 170);
 		assert.deepEqual(colourAt(picture, 450, 50), RED);
 	});
 });

@@ -14,19 +14,21 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
+import styles from "./draw-layer.module.css";
 import { FileMention, type FileOnMachine } from "./file-mention.ts";
 import { messages } from "./messages.ts";
 
 const INFO = ["info"] as const;
 const PICTURE = "drawing on the page.png";
 
-/** The button for `session`. `message` and `picture` are made when it is pressed; `onSent` gets the session's name. */
+/** The button for `session`, which `button` holds. `message` and `picture` are made when it is pressed; `onSent` gets the session's name. */
 export function SendButton({
 	session,
 	requestId,
 	message,
 	picture,
+	button,
 	onSending,
 	onSent,
 }: {
@@ -34,6 +36,7 @@ export function SendButton({
 	readonly requestId: string;
 	readonly message: () => string;
 	readonly picture: () => Promise<Blob>;
+	readonly button: Ref<HTMLButtonElement>;
 	readonly onSending: (sending: boolean) => void;
 	readonly onSent: (session: string) => void;
 }): ReactNode {
@@ -51,16 +54,14 @@ export function SendButton({
 	const action = useAction();
 	const send = agent.kind === "ready" ? agent.held.can.send : undefined;
 	const plain = files.kind === "ready" ? files.held.plain : undefined;
-	const refusal =
-		works.kind === "ready" && works.chosen === null
-			? t("noMachine")
-			: agent.kind === "unavailable" || (agent.kind === "ready" && send === undefined)
-				? t("mayNotSend")
-				: agent.kind === "failed"
-					? agent.error
-					: files.kind === "failed"
-						? files.error
-						: undefined;
+	const ready = send !== undefined && plain !== undefined;
+	const refusal = ((): string | undefined => {
+		if (works.kind === "ready" && works.chosen === null) return t("noMachine");
+		if (agent.kind === "unavailable" || (agent.kind === "ready" && send === undefined)) return t("mayNotSend");
+		const failed = [works, agent, files].find(({ kind }) => kind === "unavailable" || kind === "failed");
+		if (failed?.kind === "failed") return failed.error;
+		return failed === undefined ? undefined : t("unreachable");
+	})();
 
 	const sendAll = async (): Promise<void> => {
 		if (send === undefined || plain === undefined || machine === undefined) return;
@@ -74,15 +75,11 @@ export function SendButton({
 	};
 	return (
 		<>
-			<Button
-				density="compact"
-				disabled={send === undefined || plain === undefined}
-				onClick={sendAll}
-				pending={action.pending}
-			>
+			<Button density="compact" disabled={!ready} onClick={sendAll} pending={action.pending} ref={button}>
 				{t("send")}
 			</Button>
 			<ErrorLine text={action.error ?? refusal} />
+			{ready || refusal !== undefined ? null : <span className={styles.quiet}>{t("connecting")}</span>}
 		</>
 	);
 }

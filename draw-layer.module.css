@@ -73,6 +73,17 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
+/* On a phone it has a line of its own, and the bin and × stay beside the tools. */
+@media (width < 48rem) {
+	.shows {
+		order: 1;
+	}
+}
+
+.writing {
+	min-block-size: 5.25rem;
+}
+
 .gap {
 	flex: 1;
 }
@@ -82,21 +93,27 @@
 	min-inline-size: 0;
 }
 
+/* One line, there from the start, and the row below as high with a preview as without: the page above never moves. */
 .marks {
 	display: flex;
-	flex-wrap: wrap;
+	align-items: center;
 	gap: var(--semantic-dimension-space-gap-small);
-	max-block-size: 5.5rem;
+	block-size: 2.25rem;
 	margin: 0;
 	padding: 0;
-	overflow-y: auto;
+	overflow: auto hidden;
+	scrollbar-width: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
 	list-style: none;
 }
 
 .mark {
 	display: inline-flex;
+	flex: none;
 	align-items: center;
 	max-inline-size: 100%;
+	color: var(--semantic-color-text-primary);
 	padding-inline-start: var(--semantic-dimension-space-padding-small);
 	border: 1px solid var(--semantic-color-border-secondary);
 	font: var(--semantic-typography-ui-secondary);
@@ -117,4 +134,17 @@
 	background: var(--semantic-color-background-canvas);
 	color: inherit;
 	font: inherit;
+}
+
+.quiet {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.preview {
+	inline-size: auto;
+	block-size: auto;
+	max-inline-size: 11rem;
+	max-block-size: 5rem;
+	border: 1px solid var(--semantic-color-border-primary);
 }

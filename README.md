@@ -2,7 +2,7 @@
 
 Press one button and the page you are looking at holds still. Draw on it, write what should change, and send it to an agent, which gets the picture and the names of the parts under your marks.
 
-![A page of Pi Roam held still, with an arrow drawn from the chat to just above the Pi symbol, and below it the drawing tools, the message and the session it goes to](docs/drawing.png)
+![A page of Pi Roam held still, with an arrow drawn from the chat to just above the Pi symbol. The part around the arrow is bright, the rest is dimmed. Below are the tools, a small preview, the message and the session it goes to](docs/drawing.png)
 
 ## Install
 
@@ -16,10 +16,12 @@ Needs Pi Roam 1.12 or a newer 1.x.
 
 1. Press the crossed pen and ruler at the top right of any page. On a phone it may be under **⋯**. It is also in ⌘K as **Draw on this page**, where you can give it a key. A key also catches an open menu, which a press on the button closes.
 2. Pick **Box**, **Arrow**, **Line** or **Words** and drag on the page. Each mark gets a number, and the list below says which part of the page it is on. The × beside one takes it back.
-3. **Crop** keeps only what you drag around. What you cut off is not sent, neither in the picture nor in words.
-4. Write your message, choose the session if it isn't the open one, and press **Send**.
+3. What stays bright is what is sent, and a small preview shows it. That is the page around your marks unless you pick **Whole page** or **Part I choose**. A mark is never left out.
+4. Write your message, choose the session if it isn't the open one, and press Enter. Shift+Enter makes a new line.
 
-What you see is what is sent. Closing the drawing keeps it, also when you reload the page: the button has a dot while one waits. The bin throws it away.
+Closing the drawing keeps it, also when you reload the page: the button has a dot while one waits. The bin throws it away.
+
+What isn't in the picture isn't told in words either.
 
 ## What the agent gets
 
@@ -28,7 +30,7 @@ Your own message in the chat, with the picture attached, and for each mark what 
 ```
 Put a small usage bar here.
 
-The picture is a page of Pi Roam with my drawing on it. The page was 1280 × 900 px, at `/w/…`.
+The picture is a page of Pi Roam with my drawing on it. The page was 1280 × 900 px, at `/w/…`. The picture shows X 0 to 800, Y 290 to 900 of it.
 
 1. An arrow from X 640, Y 450 to X 32, Y 838. What follows is about its tip.
    Inside: sidebar "Projects and sessions" (`data-coding-sidebar`).
@@ -45,7 +47,7 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 
 ## Limits
 
-- **HTML widgets and other sites' frames show as a striped box.** A page may not look into them. Their name and place still reach the agent.
+- **HTML widgets, other sites' frames and text being edited in a document show as a striped box** that says so. Their place still reaches the agent.
 - A 3D drawing may be missing from the picture too.
 - The picture can differ from the page by a pixel here and there. Animations stand still at their end.
 - A session that works on no machine can't take a picture.

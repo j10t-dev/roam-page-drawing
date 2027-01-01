@@ -1,5 +1,26 @@
 # Changelog
 
-## 0.1.0
+## [0.2.0]
+
+### Changed
+
+- The picture shows the page around your marks by itself, with room around them. **Whole page** and **Part I choose** are beside it, and take the place of Crop.
+- What is sent stays bright and the rest is dimmed, and a small preview stands beside the message.
+- No mark is ever left out of the picture or the words.
+- Enter sends and Shift+Enter makes a new line. In words on the picture, Enter keeps them.
+- What is not all in the picture isn't named to the agent, nor is a file's path in the page's address.
+- A box that can't be shown, such as an HTML widget, says so.
+
+### Fixed
+
+- In a large window the picture was laid out wrongly, and Crop dimmed the wrong part.
+- The page no longer moves while marks are added, and a second finger no longer changes a mark.
+- An empty drawing no longer comes back with an old page. Two tabs no longer mix theirs.
+- Ticked boxes show ticked. Text being edited in a document shows as a box that says it isn't shown, not as nothing.
+- A session that is gone is no longer shown as another one, and Send says why it can't be pressed.
+
+## [0.1.0]
+
+### Added
 
 - Hold any page still, draw boxes, arrows, lines and words on it, crop it, and send it to a session's agent with the names of the parts under each mark.

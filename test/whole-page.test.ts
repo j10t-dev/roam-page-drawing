@@ -63,7 +63,7 @@ it("GIVEN an open session WHEN the page is drawn on and loaded again THEN the dr
 	await browser.settled(PICTURE);
 	const home = await placeOf("[data-coding-pi-mark]");
 	// From the middle of the page, as an arrow, to just above the Pi symbol.
-	await browser.click("[data-page-drawing] button[value=arrow], [data-page-drawing] [role=group] button:nth-child(2)");
+	await browser.click("[data-page-drawing] [role=group] button:nth-child(2)");
 	await browser.drag(PICTURE, home.x, home.y - 30);
 	await browser.type(MESSAGE, "Put a small usage bar here.");
 	if (process.env.PI_ROAM_SHOTS !== undefined)

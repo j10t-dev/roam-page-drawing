@@ -1,7 +1,7 @@
 // Paints a drawing: the still page, the marks with their numbers, and what was cut off. The same for the screen and for
 // the picture that is sent, so that a person sees exactly what goes.
 
-import { areaBetween, type Mark, type Point } from "./drawing.ts";
+import { areaBetween, type Mark, type Point, WORDS_ROOM } from "./drawing.ts";
 import type { Area } from "./page-parts.ts";
 
 /** Told from Roam's own colours, light and dark, by its hue and its white edge. */
@@ -31,27 +31,34 @@ export function paint(
 	}
 }
 
-/** Dims all but `kept`. */
-export function paintCut(pen: CanvasRenderingContext2D, kept: Area): void {
+/** Dims all of `page` but `sent`, and rules it off. After `paint`, so on the page's own scale. */
+export function paintUnsent(
+	pen: CanvasRenderingContext2D,
+	{ sent, page }: { readonly sent: Area; readonly page: { readonly width: number; readonly height: number } },
+): void {
 	const all = new Path2D();
-	all.rect(0, 0, pen.canvas.width, pen.canvas.height);
-	all.rect(kept.left, kept.top, kept.width, kept.height);
-	pen.fillStyle = "rgb(0 0 0 / 55%)";
+	all.rect(0, 0, page.width, page.height);
+	all.rect(sent.left, sent.top, sent.width, sent.height);
+	pen.fillStyle = "rgb(0 0 0 / 45%)";
 	pen.fill(all, "evenodd");
+	pen.strokeStyle = EDGE;
+	pen.lineWidth = 2;
+	pen.setLineDash([8, 6]);
+	pen.strokeRect(sent.left, sent.top, sent.width, sent.height);
+	pen.setLineDash([]);
 }
 
-/** The picture that is sent: `page`, `width` wide on its own scale, with `marks` on it, cut to `kept`. */
-export async function drawnPicture(
+/** The picture that is sent: `page`, `width` wide on its own scale, with `marks` on it, cut to `sent`. */
+export function drawnPicture(
 	page: HTMLImageElement,
-	{ width, marks, kept }: { readonly width: number; readonly marks: readonly Mark[]; readonly kept: Area | null },
-): Promise<Blob> {
+	{ width, marks, sent }: { readonly width: number; readonly marks: readonly Mark[]; readonly sent: Area },
+): HTMLCanvasElement {
 	const scale = page.naturalWidth / width;
 	const whole = canvasOf(page.naturalWidth, page.naturalHeight);
 	paint(whole, { page, width, marks });
-	if (kept === null) return pngOf(whole.canvas);
-	const cut = canvasOf(Math.ceil(kept.width * scale), Math.ceil(kept.height * scale));
-	cut.drawImage(whole.canvas, -kept.left * scale, -kept.top * scale);
-	return pngOf(cut.canvas);
+	const cut = canvasOf(Math.ceil(sent.width * scale), Math.ceil(sent.height * scale));
+	cut.drawImage(whole.canvas, -sent.left * scale, -sent.top * scale);
+	return cut.canvas;
 }
 
 function canvasOf(width: number, height: number): CanvasRenderingContext2D {
@@ -61,7 +68,8 @@ function canvasOf(width: number, height: number): CanvasRenderingContext2D {
 	return pen;
 }
 
-async function pngOf(canvas: HTMLCanvasElement): Promise<Blob> {
+/** `canvas` as a PNG file. */
+export async function pngOf(canvas: HTMLCanvasElement): Promise<Blob> {
 	const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
 	if (png === null) throw new Error("This browser made no picture of the drawing.");
 	return png;
@@ -104,8 +112,8 @@ function linesOf(mark: Exclude<Mark, { readonly kind: "words" }>): Path2D {
 	}
 }
 
-const LINE_HEIGHT = 20;
-const WIDEST_WORDS = 280;
+const LINE_HEIGHT = WORDS_ROOM.line;
+const WIDEST_WORDS = WORDS_ROOM.width - 16;
 
 /** `text` in a box whose top left corner is at `at`, or further left where the page ends, broken into lines. */
 function paintWords(pen: CanvasRenderingContext2D, text: string, at: Point, pageWidth: number): void {

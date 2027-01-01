@@ -23,7 +23,7 @@ function stillPage(): StillPage {
 	const parts = [
 		{ name: 'sidebar "Places"', mark: "", area: { left: 0, top: 0, width: 200, height: 200 }, within: null },
 	];
-	return { address: "/w/pi", width: 400, height: 200, picture: canvas.toDataURL(), parts };
+	return { id: "still", address: "/w/pi", width: 400, height: 200, picture: canvas.toDataURL(), parts };
 }
 
 describe("a drawing on a still page", () => {
@@ -69,12 +69,13 @@ describe("a drawing on a still page", () => {
 		await press(page, "Words");
 		await page.drag([30, 100], [30, 100]);
 		await page.user.type(await page.screen.findByLabelText("Words on the picture"), "here");
-		await press(page, "Keep");
-		await page.user.type(page.screen.getByLabelText("Your message"), "A bar.");
+		await page.user.keyboard("{Enter}");
+		await page.user.type(await page.screen.findByLabelText("Your message"), "A bar.");
+		await page.user.keyboard("{Shift>}{Enter}{/Shift}Small.");
 		await canSend(page);
 
 		const first = page.calls.hold(AgentConversation, "submit");
-		await press(page, "Send");
+		await page.user.keyboard("{Enter}");
 		const [refused] = (await first.made).args as [Sent];
 		first.refuse(new Error("the line dropped"));
 		await page.screen.findByText(/the line dropped/, {}, LONG);
@@ -85,10 +86,40 @@ describe("a drawing on a still page", () => {
 
 		await waitFor(() => assert.deepEqual(page.sent, ["Plans"]), LONG);
 		assert.equal(taken.requestId, refused.requestId);
-		assert.match(taken.parts[0], /^A bar\.\n\n/);
+		assert.match(taken.parts[0], /^A bar\.\nSmall\.\n\n/);
 		assert.match(taken.parts[0], /\n1\. A box, X 20 to 150, Y 20 to 60\.\n {3}Inside: sidebar "Places"\./);
 		assert.match(taken.parts[0], /\n2\. The words "here", at X 30, Y 100\./);
 		assert.deepEqual([taken.parts[1].type, taken.parts[1].label], ["pi.files.file", "drawing on the page.png"]);
+	});
+
+	it("GIVEN a second finger on the page WHEN it moves and lifts THEN the first one's mark goes on as it was", async () => {
+		const page = await open();
+		const canvas = page.screen.getByRole("img", { name: /held still/ });
+		const { left, top, width, height } = canvas.getBoundingClientRect();
+		const touch = async (type: string, pointerId: number, [x, y]: Spot): Promise<void> => {
+			canvas.dispatchEvent(
+				new PointerEvent(type, {
+					bubbles: true,
+					pointerId,
+					isPrimary: pointerId === 1,
+					pointerType: "touch",
+					clientX: left + (x / 400) * width,
+					clientY: top + (y / 200) * height,
+				}),
+			);
+			// The page draws between two events of a finger.
+			await new Promise((painted) => requestAnimationFrame(painted));
+		};
+		canvas.setPointerCapture = () => {};
+		await touch("pointerdown", 1, [20, 20]);
+		await touch("pointermove", 2, [380, 180]);
+		await touch("pointerup", 2, [380, 180]);
+		assert.equal(page.screen.queryByRole("list", { name: "Your marks" }), null);
+
+		await touch("pointermove", 1, [150, 60]);
+		await touch("pointerup", 1, [150, 60]);
+
+		await page.screen.findByRole("list", { name: "Your marks" }, LONG);
 	});
 
 	it("GIVEN a press that hardly moves and a box WHEN the box is taken back THEN no mark is left", async () => {
@@ -115,9 +146,10 @@ function Layer({
 	readonly onSent: (session: string) => void;
 }): ReactNode {
 	const [drawing, setDrawing] = useState<Drawing>({
+		still: still.id,
 		requestId: "first",
 		marks: [],
-		kept: null,
+		shows: "marks",
 		sentence: "",
 		session,
 	});

@@ -2,7 +2,7 @@
 // buttons, and a chat beside it.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type Drawing, drawingMessage, type Mark, shortPlace } from "../drawing.ts";
+import { type Drawing, drawingMessage, type Mark, sentArea, shortPlace } from "../drawing.ts";
 import type { Part } from "../page-parts.ts";
 
 const part = (
@@ -32,9 +32,9 @@ const PAGE = {
 		part('heading "Secret plan"', "", [320, 20, 300, 30], 6),
 	],
 };
-const drawn = (marks: readonly Mark[], rest: Partial<Drawing> = {}): Pick<Drawing, "marks" | "kept" | "sentence"> => ({
+const drawn = (marks: readonly Mark[], rest: Partial<Drawing> = {}): Pick<Drawing, "marks" | "shows" | "sentence"> => ({
 	marks: [...marks],
-	kept: null,
+	shows: "page",
 	sentence: "",
 	...rest,
 });
@@ -66,16 +66,15 @@ describe("what an agent reads about a drawing", () => {
 		);
 	});
 
-	it("GIVEN a page cut to its sidebar WHEN it is sent THEN nothing cut off is named and the other marks keep their numbers", () => {
+	it("GIVEN a part of the page chosen WHEN it is sent THEN every mark is told, and what is not all in the picture is not named", () => {
 		const message = drawingMessage(
-			drawn([{ kind: "words", at: { x: 400, y: 60 }, text: "not this" }, ABOVE_THE_FOOT], {
-				kept: { left: 0, top: 0, width: 300, height: 800 },
-			}),
-			PAGE,
+			drawn([ABOVE_THE_FOOT], { shows: { left: 0, top: 600, width: 290, height: 200 } }),
+			{ ...PAGE, address: "/w/pi/work/-/~side/home/me/secret.txt" },
 		);
-		assert.match(message, / It was cut to X 0 to 300, Y 0 to 800\./);
-		assert.match(message, /\n2\. A box/);
-		assert.doesNotMatch(message, /not this|Secret plan|Chat/);
+		assert.match(message, /at `\/w\/pi\/work`\. The picture shows X 0 to 302, Y 600 to 800 of it\./);
+		assert.match(message, /\n1\. A box.*\n {3}Inside: .*sidebar "Projects"/);
+		assert.match(message, /Nearest: above link "Home"/);
+		assert.doesNotMatch(message, /secret|Secret plan|Chat|Settled/);
 	});
 
 	it("GIVEN a spot beside a part, in no column with it WHEN it is sent THEN that part still says where it is", () => {
@@ -85,5 +84,33 @@ describe("what an agent reads about a drawing", () => {
 
 	it("GIVEN a mark WHEN it is listed for the person THEN its place is the named part around it and the nearest one", () => {
 		assert.equal(shortPlace(ABOVE_THE_FOOT, PAGE.parts), 'sidebar "Projects", above link "Home"');
+	});
+});
+
+describe("the part of a page that is sent", () => {
+	const FAR: Mark = { kind: "box", from: { x: 600, y: 400 }, to: { x: 700, y: 450 } };
+
+	it("GIVEN marks WHEN nothing was chosen THEN it is the page around all of them, with room, and never beyond the page", () => {
+		assert.deepEqual(sentArea(drawn([ABOVE_THE_FOOT], { shows: "marks" }), PAGE), {
+			left: 0,
+			top: 560,
+			width: 450,
+			height: 240,
+		});
+		assert.deepEqual(sentArea(drawn([ABOVE_THE_FOOT, FAR], { shows: "marks" }), PAGE), {
+			left: 0,
+			top: 240,
+			width: 860,
+			height: 560,
+		});
+	});
+
+	it("GIVEN no mark yet WHEN nothing was chosen THEN it is the whole page", () => {
+		assert.deepEqual(sentArea(drawn([], { shows: "marks" }), PAGE), { left: 0, top: 0, width: 1000, height: 800 });
+	});
+
+	it("GIVEN a part chosen with a mark outside it WHEN it is sent THEN it grows to have that mark in it", () => {
+		const shows = { left: 100, top: 100, width: 50, height: 50 };
+		assert.deepEqual(sentArea(drawn([FAR], { shows }), PAGE), { left: 100, top: 100, width: 612, height: 362 });
 	});
 });
