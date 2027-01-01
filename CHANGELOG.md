@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0]
+
+### Added
+
+- The message in the chat lists your notes by their numbers. Its agent ticks each one off once it has done and checked it, with a line on what is different now. The others stay open.
+
 ## [0.5.0]
 
 ### Added

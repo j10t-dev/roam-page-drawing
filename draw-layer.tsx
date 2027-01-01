@@ -23,6 +23,7 @@ import {
 	drawingMessage,
 	drawnTo,
 	isBlank,
+	listedNotes,
 	type Mark,
 	MOST_MARKS,
 	noteSpot,
@@ -317,7 +318,9 @@ export function DrawLayer({
 						<SendButton
 							button={sendButton}
 							key={session}
-							message={() => drawingMessage({ marks, shows, sentence }, still)}
+							details={() => drawingMessage({ marks, shows }, still)}
+							notes={listedNotes(marks, still.parts)}
+							sentence={sentence}
 							onSending={setSending}
 							onSent={onSent}
 							picture={() => pngOf(drawnPicture(page, { width: still.width, marks, sent }))}

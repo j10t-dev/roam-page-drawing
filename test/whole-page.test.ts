@@ -6,12 +6,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, until, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, sessionOf, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { DESKTOP, type OpenedPage, openPage, owner } from "@earendil-works/pi-roam/v1/testing";
+import {
+	DESKTOP,
+	ids,
+	type OpenedPage,
+	openPage,
+	owner,
+	TEST_MODEL_PROVIDER,
+	testModelProvider,
+} from "@earendil-works/pi-roam/v1/testing";
+import { Ticks } from "../contract.ts";
+import { TickStore } from "../tick-store.ts";
 
 const BUTTON = "[data-page-drawing-button]";
 const PICTURE = "[data-page-drawing] canvas";
@@ -28,7 +38,7 @@ before(async () => {
 	for (const name of await readdir(root))
 		if (/\.(ts|tsx|css|json)$/.test(name) && name !== "package-lock.json")
 			await cp(join(root, name), join(folder, name));
-	page = await openPage({ plugins: [folder], as: owner, viewport: DESKTOP }, context);
+	page = await openPage({ plugins: [folder, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
 });
 after(async () => {
 	await page?.close(context);
@@ -147,6 +157,56 @@ it("GIVEN a widget open beside the chat WHEN a button in it is clicked on the he
 	assert.ok(blue > 225, "the button stands where it was scrolled to");
 	assert.ok(stuck > 225 && drawn > 225, "the header and the picture are there");
 	assert.deepEqual(faults, [], "the look left no fault with the widget");
+	await browser.click('[data-page-drawing] button[aria-label="Throw the drawing away"]');
+	assert.deepEqual(browser.errors.splice(0), []);
+});
+
+it("GIVEN a note sent to a session WHEN its agent ticks it off THEN the message in the chat shows it open, then done with the agent's line", async () => {
+	const { browser } = page;
+	const session = await page.server.host
+		.root(async (ctx) => {
+			const things = await ctx.get(Things, {});
+			return things.pi({}, ctx);
+		}, context)
+		.then(async (workspace) => {
+			const provider = await testModelProvider(page.server, { workspace, by: page.as, script: ["Seen."] }, context);
+			const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+			return page.server.host.root(async (ctx) => {
+				const by = { kind: "person", person: page.as.person } as const;
+				const args = { workspace, name: "Ticks", input: { model }, by };
+				return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace);
+			}, context);
+		});
+	await page.open(`/at/w/${session}?from=pi.coding.app`);
+	await browser.wait(`document.querySelector("[data-coding-pi-mark]") !== null`);
+	await browser.click(BUTTON);
+	await browser.settled(PICTURE);
+	await browser.click(PICTURE);
+	await browser.type(NOTE, "Make this wider");
+	await browser.enter();
+	await browser.click("[data-page-drawing] button[data-page-drawing-send]");
+
+	const list = "[data-transcript-user] [data-page-drawing-notes]";
+	await browser.wait(
+		`document.querySelector(${JSON.stringify(list)})?.textContent === "0 of 1 done1. Make this wider"`,
+	);
+	const drawing = await browser.evaluate<string>(
+		`document.querySelector(${JSON.stringify(list)}).dataset.pageDrawingNotes`,
+	);
+	// The agent was given the notes by now: without them there is nothing to tick off.
+	await (await page.server.client(page.as, context)).root(async (ctx) => {
+		const ticks = await ctx.get(Ticks, { session, drawing });
+		await until(ticks.notes, ({ rows }) => rows.length === 1, ctx);
+	}, context);
+	await page.server.host.root(
+		async (ctx) =>
+			(await ctx.get(TickStore, {})).done({ session, drawing, number: 1, did: "It is 300 wide now." }, ctx),
+		context,
+	);
+
+	await browser.wait(
+		`document.querySelector(${JSON.stringify(list)})?.textContent === "1 of 1 done1. Make this widerIt is 300 wide now."`,
+	);
 	assert.deepEqual(browser.errors.splice(0), []);
 });
 

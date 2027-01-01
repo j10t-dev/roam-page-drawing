@@ -23,6 +23,10 @@ Closing the drawing keeps it, also when you reload the page: the button has a do
 
 What isn't in the picture isn't told in words either.
 
+## See what is done
+
+Your message in the chat lists your notes by their numbers, with "0 of 3 done" above them. The agent ticks one off once it has done and checked it, and its line under the note says what is different now. What it couldn't do stays open.
+
 ## What the agent gets
 
 Your own message in the chat, with the picture attached, and for each mark what lies around it, under it and next to it:
@@ -45,6 +49,7 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 - **The picture** is drawn by your browser from a copy of the page's own elements and styles, in about half a second. Nothing asks for permission, and nothing outside the page can be in it. The browser's own screen capture was the other way: Firefox offers only whole windows or screens for it, and browsers on Android don't have it.
 - **The names** come from what screen readers use and from the `data-…` attributes Roam gives its parts, read at the same moment.
 - **Widgets:** a page may not look into one. So Roam is asked to run a little code in each open widget, as its agents can: the widget pictures itself and names its parts. Nothing in it is changed. What it answers is checked before it is used.
+- **Ticks** are kept on Pi's server with the session, and go with it. Only the agents of the session you sent the notes to can tick them off.
 - **Until you send it,** a drawing is kept in your browser alone. Sent, its picture is an attachment like any other, on the machine the session works on.
 
 ## Limits
@@ -54,7 +59,13 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 - The picture can differ from the page by a pixel here and there. Animations stand still at their end.
 - A session that works on no machine can't take a picture.
 - The list of sessions holds the first page of them, by when they were last used.
+- A tick is the agent's word. It is told to check first, but nothing checks for it.
+- Messages sent before version 0.6 have no list.
 - The agent is told names Roam's markup has today. An update of Roam may change them; the picture stays right.
+
+## For agents
+
+`tools.j10t__page_drawing__tools__done({ drawing, number, did })` ticks one note off and answers `{}`. `drawing` is the id in the message's mention of the notes, `did` one short line for the person. A number the drawing doesn't have is refused. A place can switch the tool off in its Settings, under Agent tools.
 
 ## Develop
 

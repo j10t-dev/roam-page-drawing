@@ -1,0 +1,36 @@
+/* The list of notes in a sent message: a block of its own among the message's words. Elanor's tokens only. */
+
+.notes {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-block: var(--semantic-dimension-space-gap-small);
+}
+
+.note {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-small);
+	align-items: start;
+}
+
+.note > span:first-child {
+	display: grid;
+	flex: none;
+	place-content: center;
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: 50%;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.note[data-done] > span:first-child {
+	border-color: var(--semantic-color-border-positive);
+	color: var(--semantic-color-text-positive);
+}
+
+.note small {
+	display: block;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}

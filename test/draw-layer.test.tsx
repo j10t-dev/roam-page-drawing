@@ -93,13 +93,23 @@ describe("a drawing on a still page", () => {
 
 		await waitFor(() => assert.deepEqual(page.sent, ["Plans"]), LONG);
 		assert.equal(taken.requestId, refused.requestId);
-		assert.match(taken.parts[0], /^A bar\.\nSmall\.\n\n/);
-		assert.match(
-			taken.parts[0],
-			/\n1\. Too wide\n {3}A box, X 20 to 150, Y 20 to 60\.\n {3}Inside: sidebar "Places"\./,
-		);
-		assert.match(taken.parts[0], /\n2\. The words "here", at X 30, Y 100\./);
-		assert.deepEqual([taken.parts[1].type, taken.parts[1].label], ["pi.files.file", "drawing on the page.png"]);
+		const [said, notes, , details, picture] = taken.parts;
+		assert.equal(said, "A bar.\nSmall.\n\n");
+		assert.deepEqual(notes, {
+			kind: "mention",
+			type: "j10t.page-drawing.notes",
+			subject: {
+				drawing: taken.requestId,
+				notes: [
+					{ number: 1, words: "Too wide" },
+					{ number: 2, words: "here" },
+				],
+			},
+			label: "2 notes",
+		});
+		assert.match(details, /\n1\. Too wide\n {3}A box, X 20 to 150, Y 20 to 60\.\n {3}Inside: sidebar "Places"\./);
+		assert.match(details, /\n2\. The words "here", at X 30, Y 100\./);
+		assert.deepEqual([picture.type, picture.label], ["pi.files.file", "drawing on the page.png"]);
 	});
 
 	/** What a finger does to the page, by its events. */
@@ -184,7 +194,8 @@ describe("a drawing on a still page", () => {
 	});
 });
 
-type Sent = { readonly requestId: string; readonly parts: [string, { readonly type: string; readonly label: string }] };
+type Mention = { readonly type: string; readonly label: string };
+type Sent = { readonly requestId: string; readonly parts: [string, Mention, string, string, Mention] };
 
 function Layer({
 	still,

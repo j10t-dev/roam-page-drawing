@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ReactNode, Ref } from "react";
+import { NotesMention, type SentNotes } from "./contract.ts";
 import styles from "./draw-layer.module.css";
 import { FileMention, type FileOnMachine } from "./file-mention.ts";
 import { messages } from "./messages.ts";
@@ -22,11 +23,14 @@ import { messages } from "./messages.ts";
 const INFO = ["info"] as const;
 const PICTURE = "drawing on the page.png";
 
-/** The button for `session`, which `button` holds. `message` and `picture` are made when it is pressed; `onSent` gets the session's name. */
+/** The button for `session`, which `button` holds. The message is `sentence`, the list of `notes`, `details` and
+ * `picture`, the last two made when it is pressed; `onSent` gets the session's name. */
 export function SendButton({
 	session,
 	requestId,
-	message,
+	sentence,
+	notes,
+	details,
 	picture,
 	button,
 	onSending,
@@ -34,7 +38,9 @@ export function SendButton({
 }: {
 	readonly session: SessionId;
 	readonly requestId: string;
-	readonly message: () => string;
+	readonly sentence: string;
+	readonly notes: SentNotes["notes"];
+	readonly details: () => string;
 	readonly picture: () => Promise<Blob>;
 	readonly button: Ref<HTMLButtonElement>;
 	readonly onSending: (sending: boolean) => void;
@@ -68,14 +74,29 @@ export function SendButton({
 		onSending(true);
 		const result = await action.run(async (context) => {
 			const attached = await attach(await picture(), { files: plain, machine, failed: t("notAttached") }, context);
-			await send.submit({ parts: [`${message()}\n\n`, attached], whenBusy: "followUp", requestId }, context);
+			const listed =
+				notes.length === 0
+					? []
+					: [mentionPart(NotesMention, { drawing: requestId, notes }, t("notesLabel", notes.length)), "\n\n"];
+			const said = sentence.trim() === "" ? [] : [`${sentence.trim()}\n\n`];
+			await send.submit(
+				{ parts: [...said, ...listed, `${details()}\n\n`, attached], whenBusy: "followUp", requestId },
+				context,
+			);
 		});
 		onSending(false);
 		if (result.kind === "done") onSent(name);
 	};
 	return (
 		<>
-			<Button density="compact" disabled={!ready} onClick={sendAll} pending={action.pending} ref={button}>
+			<Button
+				data-page-drawing-send=""
+				density="compact"
+				disabled={!ready}
+				onClick={sendAll}
+				pending={action.pending}
+				ref={button}
+			>
 				{t("send")}
 			</Button>
 			<ErrorLine text={action.error ?? refusal} />

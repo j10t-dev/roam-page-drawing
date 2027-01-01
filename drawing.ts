@@ -1,6 +1,7 @@
 // A drawing on a page that was held still: its marks, and the words an agent reads about them.
 
 import { arr, int, lit, nullable, num, obj, SessionId, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import type { SentNotes } from "./contract.ts";
 import { isContainer, isControl, overlap } from "./page-parts.ts";
 import { Area, type Part, Parts } from "./part.ts";
 
@@ -199,9 +200,14 @@ export function shortPlace(mark: Mark, parts: readonly Part[]): string {
 		.join(", ");
 }
 
-/** What the agent reads with the picture: the person's sentence, then the page and each mark with what is under it. */
+/** The notes the message lists, by the numbers of `marks`: each in the person's words, or what the mark is on. */
+export function listedNotes(marks: readonly Mark[], parts: readonly Part[]): SentNotes["notes"] {
+	return marks.map((mark, index) => ({ number: index + 1, words: mark.text.trim() || shortPlace(mark, parts) }));
+}
+
+/** What the agent reads with the picture, after the person's own words: the page and each mark with what is under it. */
 export function drawingMessage(
-	{ marks, shows, sentence }: Pick<Drawing, "marks" | "shows" | "sentence">,
+	{ marks, shows }: Pick<Drawing, "marks" | "shows">,
 	{ address, width, height, parts }: Omit<StillPage, "id" | "picture">,
 ): string {
 	const sent = sentArea({ marks, shows }, { width, height });
@@ -214,7 +220,6 @@ export function drawingMessage(
 		return `${index + 1}. ${note}${markWords(mark)}\n${placeWords(target, withoutUnseen(parts, { sent, target }))}`;
 	});
 	return [
-		sentence.trim(),
 		`The picture is a page of Pi Roam with my drawing on it. The page was ${width} × ${height} px, at \`${shownAddress}\`.${isWhole ? "" : ` The picture shows ${areaWords(sent)} of it.`}`,
 		...(lines.length === 0
 			? []
@@ -222,9 +227,7 @@ export function drawingMessage(
 					"My marks, by the number beside each. Places are in the page's pixels, from its top left corner. A `data-…` name is an attribute in the markup of Roam or one of its plugins: search their source for it to find the component. What stands so after a widget's name is its id.",
 					...lines,
 				]),
-	]
-		.filter((paragraph) => paragraph !== "")
-		.join("\n\n");
+	].join("\n\n");
 }
 
 /**

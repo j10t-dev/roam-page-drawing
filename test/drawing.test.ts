@@ -2,7 +2,15 @@
 // buttons, and a chat beside it.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { clickedThing, type Drawing, drawingMessage, type Mark, sentArea, shortPlace } from "../drawing.ts";
+import {
+	clickedThing,
+	type Drawing,
+	drawingMessage,
+	listedNotes,
+	type Mark,
+	sentArea,
+	shortPlace,
+} from "../drawing.ts";
 import { withInside } from "../page-parts.ts";
 import type { Part } from "../part.ts";
 
@@ -42,11 +50,10 @@ const drawn = (marks: readonly Mark[], rest: Partial<Drawing> = {}): Pick<Drawin
 const ABOVE_THE_FOOT: Mark = { kind: "box", from: { x: 290, y: 745 }, to: { x: 10, y: 720 }, text: "" };
 
 describe("what an agent reads about a drawing", () => {
-	it("GIVEN a box on free room WHEN it is sent THEN the message has the sentence, the page, what is around it and what is next to it", () => {
+	it("GIVEN a box on free room WHEN it is sent THEN the message has the page, what is around it and what is next to it", () => {
 		assert.equal(
-			drawingMessage(drawn([ABOVE_THE_FOOT], { sentence: " A usage bar here. " }), PAGE),
+			drawingMessage(drawn([ABOVE_THE_FOOT]), PAGE),
 			[
-				"A usage bar here.",
 				"The picture is a page of Pi Roam with my drawing on it. The page was 1000 × 800 px, at `/w/pi/work`.",
 				"My marks, by the number beside each. Places are in the page's pixels, from its top left corner. A `data-…` name is an attribute in the markup of Roam or one of its plugins: search their source for it to find the component. What stands so after a widget's name is its id.",
 				'1. A box, X 10 to 290, Y 720 to 745.\n   Inside: `data-coding-places`, in sidebar "Projects" (`data-coding-sidebar`).\n   Nearest: above link "Home" (`data-coding-pi-mark`).',
@@ -92,6 +99,13 @@ describe("what an agent reads about a drawing", () => {
 	it("GIVEN a spot beside a part, in no column with it WHEN it is sent THEN that part still says where it is", () => {
 		const message = drawingMessage(drawn([{ kind: "words", at: { x: 60, y: 740 }, text: "bar" }]), PAGE);
 		assert.match(message, /Nearest: above and right of link "Home" \(`data-coding-pi-mark`\)/);
+	});
+
+	it("GIVEN marks with and without a note WHEN they are listed in the message THEN each has its number and its note, or what it is on", () => {
+		assert.deepEqual(listedNotes([{ ...ABOVE_THE_FOOT, text: " Bar here " }, ABOVE_THE_FOOT], PAGE.parts), [
+			{ number: 1, words: "Bar here" },
+			{ number: 2, words: 'sidebar "Projects", above link "Home"' },
+		]);
 	});
 
 	it("GIVEN a mark WHEN it is listed for the person THEN its place is the named part around it and the nearest one", () => {
