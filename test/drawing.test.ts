@@ -2,7 +2,7 @@
 // buttons, and a chat beside it.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type Drawing, drawingMessage, type Mark, sentArea, shortPlace } from "../drawing.ts";
+import { clickedThing, type Drawing, drawingMessage, type Mark, sentArea, shortPlace } from "../drawing.ts";
 import type { Part } from "../page-parts.ts";
 
 const part = (
@@ -90,7 +90,7 @@ describe("what an agent reads about a drawing", () => {
 
 	it("GIVEN a spot beside a part, in no column with it WHEN it is sent THEN that part still says where it is", () => {
 		const message = drawingMessage(drawn([{ kind: "words", at: { x: 60, y: 740 }, text: "bar" }]), PAGE);
-		assert.match(message, /Nearest: above link "Home" \(`data-coding-pi-mark`\)/);
+		assert.match(message, /Nearest: above and right of link "Home" \(`data-coding-pi-mark`\)/);
 	});
 
 	it("GIVEN a mark WHEN it is listed for the person THEN its place is the named part around it and the nearest one", () => {
@@ -123,5 +123,32 @@ describe("the part of a page that is sent", () => {
 	it("GIVEN a part chosen with a mark outside it WHEN it is sent THEN it grows to have that mark in it", () => {
 		const shows = { left: 100, top: 100, width: 50, height: 50 };
 		assert.deepEqual(sentArea(drawn([FAR], { shows }), PAGE), { left: 100, top: 100, width: 612, height: 362 });
+	});
+});
+
+describe("the thing a click means", () => {
+	it("GIVEN a click on an icon in a button WHEN it is read THEN it is the whole button", () => {
+		const parts = [...PAGE.parts, part("", "data-icon-mark", [265, 765, 20, 20], 5)];
+		assert.deepEqual(clickedThing({ x: 270, y: 770 }, parts), {
+			kind: "thing",
+			at: { x: 270, y: 770 },
+			area: { left: 260, top: 760, width: 30, height: 30 },
+			name: 'button "Settings"',
+			text: "",
+		});
+	});
+
+	it("GIVEN a click on free room WHEN it is sent THEN the agent reads the spot, what it is part of and what is next to it", () => {
+		const mark = clickedThing({ x: 100, y: 735 }, PAGE.parts);
+		assert.ok(mark);
+		const message = drawingMessage(drawn([{ ...mark, text: "Bar here" }]), PAGE);
+		assert.match(
+			message,
+			/\n1\. Bar here\n {3}I clicked part of sidebar "Projects", at X 100, Y 735\.\n {3}Inside: `data-coding-places`, in sidebar "Projects".*\n {3}Nearest: above and right of link "Home"/,
+		);
+	});
+
+	it("GIVEN a click beside every thing WHEN it is read THEN it means none", () => {
+		assert.equal(clickedThing({ x: 5000, y: 5000 }, PAGE.parts), undefined);
 	});
 });

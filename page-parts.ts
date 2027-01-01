@@ -74,22 +74,36 @@ const KINDS: Readonly<Record<string, string>> = {
 	iframe: "widget",
 	img: "picture",
 	input: "field",
+	li: "line",
 	link: "link",
 	main: "main area",
 	menu: "menu",
 	menuitem: "menu item",
 	meter: "meter",
 	nav: "navigation",
+	p: "text",
+	pre: "text",
 	section: "section",
 	separator: "divider",
 	tab: "tab",
 	tablist: "tabs",
+	td: "text",
 	textarea: "field",
 	textbox: "field",
 };
 
 /** The kinds named by the words in them when they have no label of their own. */
-const SAY_THEIR_NAME = new Set(["button", "choice", "heading", "link", "menu item", "tab"]);
+const SAY_THEIR_NAME = new Set(["button", "choice", "heading", "line", "link", "menu item", "tab", "text"]);
+
+/** Whether `part` is something people press or fill in: a click on what is in it means all of it. */
+export function isControl({ name }: Part): boolean {
+	return /^(button|choice|field|link|menu item|tab) "/.test(name);
+}
+
+/** Whether `part` only holds other things: a click in the free room of a large one means that spot. */
+export function isContainer({ name }: Part): boolean {
+	return name === "" || /^(dialog|header|main area|menu|navigation|section|sidebar|tabs|widget) "/.test(name);
+}
 
 function nameOf(element: Element): string {
 	const kind = KINDS[element.getAttribute("role") ?? ""] ?? KINDS[element.localName];

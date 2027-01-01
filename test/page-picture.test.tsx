@@ -72,6 +72,33 @@ describe("the picture of a page", () => {
 		assert.deepEqual(colourAt(picture, 50, 50), BLUE);
 	});
 
+	it("GIVEN rows out of view whose height the browser only guesses WHEN the page is pictured THEN those in view stand where they stood", async () => {
+		await shown((stage) => {
+			const list = box("position: absolute; left: 0; top: 0; width: 100px; height: 100px; overflow: auto");
+			for (let row = 0; row < 400; row++) {
+				const lazy = box("content-visibility: auto; contain-intrinsic-size: auto 33px");
+				lazy.append(box(`height: 50px; background: ${row % 2 === 0 ? "red" : "blue"}`));
+				list.append(lazy);
+			}
+			stage.append(list);
+			requestAnimationFrame(() => list.scrollTo(0, 7010));
+		});
+		await new Promise((painted) => setTimeout(painted, 300));
+		const heights = [5, 25, 45, 65, 85];
+		const live = heights.map((y) => {
+			const row = document.elementFromPoint(50, y);
+			assert.ok(row instanceof HTMLElement);
+			return row.style.background;
+		});
+
+		const picture = await pagePicture("█████");
+
+		assert.deepEqual(
+			heights.map((y) => (colourAt(picture, 50, y)[0] === 255 ? "red" : "blue")),
+			live,
+		);
+	});
+
 	it("GIVEN lengths in parts of the window WHEN a picture of another size is made THEN they stay as long as they were", () => {
 		assert.equal(
 			inPixels(".a{height:calc(100dvh - 2.5vw);width:50vmin} .b-10vh{color:#10a}", { width: 2000, height: 1000 }),

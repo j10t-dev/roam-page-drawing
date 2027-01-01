@@ -15,9 +15,12 @@ import {
 } from "react";
 import styles from "./draw-layer.module.css";
 import {
+	anchorOf,
 	areaBetween,
 	areaOf,
+	clickedThing,
 	type Drawing,
+	type Drawn,
 	drawingMessage,
 	drawnTo,
 	isBlank,
@@ -33,7 +36,7 @@ import {
 } from "./drawing.ts";
 import { messages } from "./messages.ts";
 import type { Area } from "./page-parts.ts";
-import { drawnPicture, paint, paintUnsent, pngOf } from "./paint.ts";
+import { drawnPicture, paint, paintPointedAt, paintUnsent, pngOf } from "./paint.ts";
 import { SendButton } from "./send-button.tsx";
 import { SessionChoice } from "./session-choice.tsx";
 
@@ -44,7 +47,7 @@ const SHOWS = ["aroundMarks", "page", "chosen"] as const;
 
 /** What the pointer is drawing right now. */
 type Stroke =
-	| { readonly kind: "mark"; readonly mark: Mark }
+	| { readonly kind: "mark"; readonly mark: Drawn }
 	| { readonly kind: "part"; readonly from: Point; readonly to: Point };
 
 /** The drawing on `still`. `onSent` gets the name of the session it went to. */
@@ -70,6 +73,8 @@ export function DrawLayer({
 	const [tool, setTool] = useState<Tool>("box");
 	const [stroke, setStroke] = useState<Stroke>();
 	const [writing, setWriting] = useState<number>();
+	// What a click would take, while a mouse is over it.
+	const [pointedAt, setPointedAt] = useState<ReturnType<typeof clickedThing>>();
 	const [sending, setSending] = useState(false);
 	const sendButton = useRef<HTMLButtonElement>(null);
 	const { shows, sentence, session } = drawing;
@@ -86,6 +91,8 @@ export function DrawLayer({
 		// While a mark is drawn, nothing is dimmed under it.
 		if (stroke?.kind === "part") paintUnsent(pen, { sent: areaBetween(stroke.from, stroke.to), page: still });
 		else if (stroke === undefined) paintUnsent(pen, { sent, page: still });
+		if (stroke === undefined && writing === undefined && tool === "box" && pointedAt !== undefined)
+			paintPointedAt(pen, { ...pointedAt, page: still });
 	});
 
 	const spotOf = (event: PointerEvent<HTMLCanvasElement>): Point => {
@@ -101,12 +108,13 @@ export function DrawLayer({
 		if (sending || event.button !== 0 || !event.isPrimary) return;
 		event.currentTarget.setPointerCapture(event.pointerId);
 		const at = spotOf(event);
-		setWriting(undefined);
 		if (tool === "part") setStroke({ kind: "part", from: at, to: at });
 		else if (marks.length < MOST_MARKS) setStroke({ kind: "mark", mark: startedMark(tool, at) });
 	};
 	const move = (event: PointerEvent<HTMLCanvasElement>): void => {
 		if (stroke !== undefined && event.isPrimary) setStroke(strokeTo(stroke, spotOf(event)));
+		else if (stroke === undefined && event.pointerType === "mouse")
+			setPointedAt(clickedThing(spotOf(event), still.parts));
 	};
 	const release = (event: PointerEvent<HTMLCanvasElement>): void => {
 		if (stroke === undefined || !event.isPrimary) return;
@@ -121,10 +129,23 @@ export function DrawLayer({
 		}
 		// Blank words from before went when this was pressed.
 		const before = marks.filter((mark) => !isBlank(mark));
-		if (ended.mark.kind !== "words" && isSlip(areaOf(ended.mark))) return;
-		// Each opens its note, right where it was drawn.
-		setWriting(before.length);
-		onChange({ marks: [...before, ended.mark] });
+		const mark =
+			ended.mark.kind !== "words" && isSlip(areaOf(ended.mark))
+				? ended.mark.kind === "box"
+					? clickedThing(ended.mark.from, still.parts)
+					: undefined
+				: ended.mark;
+		const open = writing === undefined ? undefined : marks[writing];
+		// A click beside a note without a word only closes it, or takes it along to the next thing.
+		const isIdle = mark?.kind === "thing" && open?.text.trim() === "";
+		if (mark === undefined || (isIdle && open?.kind !== "thing")) {
+			setWriting(undefined);
+			return;
+		}
+		const next = isIdle && writing !== undefined ? before.with(writing, mark) : [...before, mark];
+		// Each opens its note, right where it is.
+		setWriting(isIdle ? writing : next.length - 1);
+		onChange({ marks: next });
 	};
 	const takeBack = (index: number): void => {
 		setWriting(undefined);
@@ -150,6 +171,7 @@ export function DrawLayer({
 					height={page?.naturalHeight ?? still.height}
 					onPointerCancel={(event) => event.isPrimary && setStroke(undefined)}
 					onPointerDown={press}
+					onPointerLeave={() => setPointedAt(undefined)}
 					onPointerMove={move}
 					onPointerUp={release}
 					ref={canvas}
@@ -338,7 +360,7 @@ function NoteBox({
 			// As near as it fits: under the note's own place on the picture, or above the mark.
 			const below = held.offsetTop + spot.y * scale + NOTE_GAP;
 			const fits = below + box.current.offsetHeight <= stage.offsetHeight;
-			const above = held.offsetTop + areaOf(mark).top * scale - box.current.offsetHeight - NOTE_GAP;
+			const above = held.offsetTop + anchorOf(mark).top * scale - box.current.offsetHeight - NOTE_GAP;
 			const left = Math.min(held.offsetLeft + spot.x * scale, stage.offsetWidth - box.current.offsetWidth);
 			box.current.style.left = `${Math.max(0, left)}px`;
 			box.current.style.top = `${Math.max(0, fits ? below : above)}px`;

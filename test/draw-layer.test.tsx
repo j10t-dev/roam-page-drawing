@@ -22,6 +22,7 @@ function stillPage(): StillPage {
 	pen.fillRect(200, 0, 200, 200);
 	const parts = [
 		{ name: 'sidebar "Places"', mark: "", area: { left: 0, top: 0, width: 200, height: 200 }, within: null },
+		{ name: 'button "Go"', mark: "", area: { left: 240, top: 10, width: 30, height: 20 }, within: null },
 	];
 	return { id: "still", address: "/w/pi", width: 400, height: 200, picture: canvas.toDataURL(), parts };
 }
@@ -131,9 +132,25 @@ describe("a drawing on a still page", () => {
 		await page.screen.findByRole("list", { name: "Your marks" }, LONG);
 	});
 
-	it("GIVEN a press that hardly moves and a box WHEN the box is taken back THEN no mark is left", async () => {
+	it("GIVEN a thing on the page WHEN it is clicked THEN its note opens, and one still without a word goes along to the next click", async () => {
 		const page = await open();
 		await page.drag([20, 20], [20, 20]);
+		await page.screen.findByLabelText("Your note on 1");
+
+		await page.drag([250, 20], [250, 20]);
+		await page.user.type(await page.screen.findByLabelText("Your note on 1"), "Wider");
+		await page.user.keyboard("{Enter}");
+
+		await waitFor(() => assert.equal(page.screen.queryByLabelText("Your note on 1"), null));
+		assert.deepEqual(
+			page.screen.getAllByRole("listitem").map((row) => row.textContent),
+			["1 Clicked · Wider"],
+		);
+	});
+
+	it("GIVEN a click where nothing is, and a box WHEN the box is taken back THEN no mark is left", async () => {
+		const page = await open();
+		await page.drag([300, 20], [300, 20]);
 		assert.equal(page.screen.queryByRole("list", { name: "Your marks" }), null);
 
 		await page.drag([20, 20], [150, 60]);

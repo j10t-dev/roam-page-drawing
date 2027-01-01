@@ -1,7 +1,7 @@
 // A drawing on a page that was held still: its marks, and the words an agent reads about them.
 
 import { arr, int, lit, nullable, num, obj, SessionId, type Static, str, union } from "@earendil-works/pi-roam/v1";
-import { Area, overlap, type Part, Parts } from "./page-parts.ts";
+import { Area, isContainer, isControl, overlap, type Part, Parts } from "./page-parts.ts";
 
 /** How many marks one drawing takes. */
 export const MOST_MARKS = 30;
@@ -12,12 +12,16 @@ export type Point = Static<typeof Point>;
 
 const text = str({ max: 500 });
 const Mark = union([
+	obj({ kind: lit("thing"), at: Point, area: Area, name: str(), text }),
 	obj({ kind: lit("box"), from: Point, to: Point, text }),
 	obj({ kind: lit("arrow"), from: Point, to: Point, text }),
 	obj({ kind: lit("line"), points: arr(Point, { min: 1 }), text }),
 	obj({ kind: lit("words"), at: Point, text }),
 ]);
-/** One thing drawn, and the note on it, which may be blank. An arrow points at `to`. */
+/**
+ * One thing drawn, or clicked (`thing`: where, what it takes up and what it is called), and the note on it, which may be
+ * blank. An arrow points at `to`.
+ */
 export type Mark = Static<typeof Mark>;
 
 /** The page as it was when it was held still: its picture as a data address, and what it showed where. */
@@ -49,8 +53,30 @@ export const Drawing = obj({
 });
 export type Drawing = Static<typeof Drawing>;
 
+/** How high a thing is before its number and its note go by the click, and its free room is more than the thing. */
+const LARGE = 120;
+
+/**
+ * The thing on the page a click at `at` means: the smallest one there, or the button or link around that. In the free
+ * room of something large, it is the spot alone.
+ */
+export function clickedThing(at: Point, parts: readonly Part[]): Extract<Mark, { readonly kind: "thing" }> | undefined {
+	const spot = areaBetween(at, at);
+	const around = aroundOf(spot, parts);
+	const thing = around.find(isControl) ?? around[0];
+	if (thing === undefined) return undefined;
+	const isSpot = isContainer(thing) && thing.area.height > LARGE;
+	const named = around.find(({ name }) => name !== "");
+	const name =
+		thing.name !== "" && !isSpot ? thing.name : named === undefined ? "part of the page" : `part of ${named.name}`;
+	return { kind: "thing", at, area: isSpot ? spot : thing.area, name, text: "" };
+}
+
+/** What a person draws by dragging. */
+export type Drawn = Exclude<Mark, { readonly kind: "thing" }>;
+
 /** The mark a press of `kind` at `at` starts. */
-export function startedMark(kind: Mark["kind"], at: Point): Mark {
+export function startedMark(kind: Drawn["kind"], at: Point): Drawn {
 	switch (kind) {
 		case "box":
 		case "arrow":
@@ -63,7 +89,7 @@ export function startedMark(kind: Mark["kind"], at: Point): Mark {
 }
 
 /** `mark` once the pointer has moved on to `to`. Words go along with it. */
-export function drawnTo(mark: Mark, to: Point): Mark {
+export function drawnTo(mark: Drawn, to: Point): Drawn {
 	switch (mark.kind) {
 		case "box":
 		case "arrow":
@@ -93,6 +119,8 @@ export function areaBetween(one: Point, other: Point): Area {
 /** The rectangle `mark` takes up. Words count as the spot they start at. */
 export function areaOf(mark: Mark): Area {
 	switch (mark.kind) {
+		case "thing":
+			return mark.area;
 		case "box":
 		case "arrow":
 			return areaBetween(mark.from, mark.to);
@@ -104,6 +132,11 @@ export function areaOf(mark: Mark): Area {
 		case "words":
 			return areaBetween(mark.at, mark.at);
 	}
+}
+
+/** Where the number and the note of `mark` go: by all of it, or by the click where the thing is large. */
+export function anchorOf(mark: Mark): Area {
+	return mark.kind === "thing" && mark.area.height > LARGE ? areaBetween(mark.at, mark.at) : areaOf(mark);
 }
 
 /** Whether `area` is too small to have been meant: a press that hardly moved. */
@@ -146,7 +179,7 @@ export function sentArea(
 export function noteSpot(mark: Mark, page: Pick<StillPage, "height">): Point {
 	if (mark.kind === "words") return mark.at;
 	if (mark.kind === "arrow") return { x: mark.from.x + 16, y: Math.max(0, mark.from.y - 15) };
-	const { left, top, height } = areaOf(mark);
+	const { left, top, height } = anchorOf(mark);
 	const under = top + height + 8;
 	return under + 2 * WORDS_ROOM.line <= page.height ? { x: left, y: under } : { x: left + 14, y: top + 14 };
 }
@@ -161,6 +194,7 @@ function noteArea(mark: Mark, page: Pick<StillPage, "width" | "height">): Area {
 
 /** The shortest words for where `mark` is: the named part right around it, or the nearest one. */
 export function shortPlace(mark: Mark, parts: readonly Part[]): string {
+	if (mark.kind === "thing") return mark.name;
 	const target = targetOf(mark);
 	const around = aroundOf(target, parts).find(({ name }) => name !== "");
 	const near = neighbours(target, parts)[0];
@@ -214,6 +248,8 @@ function withoutUnseen(
 
 function markWords(mark: Mark): string {
 	switch (mark.kind) {
+		case "thing":
+			return `I clicked ${mark.name}, at ${pointWords(mark.at)}.${mark.area.width === 0 ? "" : ` It takes up ${areaWords(mark.area)}.`}`;
 		case "box":
 			return `A box, ${areaWords(areaOf(mark))}.`;
 		case "arrow":
@@ -225,14 +261,16 @@ function markWords(mark: Mark): string {
 	}
 }
 
-/** What `mark` is about: where an arrow points, else all it takes up. */
+/** What `mark` is about: where an arrow points or a click was, else all it takes up. */
 function targetOf(mark: Mark): Area {
-	return mark.kind === "arrow" ? areaBetween(mark.to, mark.to) : areaOf(mark);
+	if (mark.kind === "arrow") return areaBetween(mark.to, mark.to);
+	return mark.kind === "thing" ? areaBetween(mark.at, mark.at) : areaOf(mark);
 }
 
-/** How many parts are named of those around a mark, and of those under it. */
+/** How many parts are named of those around a mark, under it and next to it. */
 const MOST_AROUND = 4;
 const MOST_UNDER = 8;
+const MOST_NEAR = 3;
 
 function placeWords(target: Area, parts: readonly Part[]): string {
 	const around = aroundOf(target, parts)
@@ -276,7 +314,7 @@ function partsAround(part: Part, parts: readonly Part[]): Part[] {
 }
 
 type Neighbour = {
-	readonly side: "above" | "below" | "left of" | "right of";
+	readonly side: string;
 	readonly part: Part;
 	readonly gap: number;
 };
@@ -298,16 +336,18 @@ function neighbours(target: Area, parts: readonly Part[]): Neighbour[] {
 			const toLeft = target.left - left - width;
 			const down = top - target.top - target.height;
 			const up = target.top - top - height;
-			const across = Math.max(toRight, toLeft, 0);
-			const along = Math.max(down, up, 0);
-			const side = along >= across ? (down >= up ? "above" : "below") : toRight >= toLeft ? "left of" : "right of";
-			return { side, part, gap: Math.hypot(across, along) };
+			const along = down > 0 ? "above" : up > 0 ? "below" : undefined;
+			const across = toRight > 0 ? "left of" : toLeft > 0 ? "right of" : undefined;
+			const side = [along, across].filter((word) => word !== undefined).join(" and ");
+			return { side, part, gap: Math.hypot(Math.max(toRight, toLeft, 0), Math.max(down, up, 0)) };
 		})
 		// Without a gap it is under the mark or around it.
 		.filter(({ gap }) => gap > 0 && gap <= NEAR)
 		// The smaller part of two as near is the one that says more.
 		.sort((one, other) => one.gap - other.gap || size(one.part.area) - size(other.part.area));
-	return sides.filter(({ side }, index) => sides.findIndex((other) => other.side === side) === index);
+	return sides
+		.filter(({ side }, index) => sides.findIndex((other) => other.side === side) === index)
+		.slice(0, MOST_NEAR);
 }
 
 function size({ width, height }: Area): number {

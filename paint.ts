@@ -1,7 +1,7 @@
 // Paints a drawing: the still page, the marks with their numbers, and what was cut off. The same for the screen and for
 // the picture that is sent, so that a person sees exactly what goes.
 
-import { areaBetween, type Mark, noteSpot, type Point, WORDS_ROOM } from "./drawing.ts";
+import { anchorOf, areaBetween, type Mark, noteSpot, type Point, WORDS_ROOM } from "./drawing.ts";
 import type { Area } from "./page-parts.ts";
 
 /** Told from Roam's own colours, light and dark, by its hue and its white edge. */
@@ -49,6 +49,21 @@ export function paintUnsent(
 	pen.setLineDash([]);
 }
 
+/** Shows what a click would take: `area` lit up, with its `name` on it. After `paint`, so on the page's own scale. */
+export function paintPointedAt(
+	pen: CanvasRenderingContext2D,
+	{ area, name, page }: { readonly area: Area; readonly name: string; readonly page: { readonly width: number } },
+): void {
+	pen.fillStyle = `${INK}26`;
+	pen.fillRect(area.left, area.top, area.width, area.height);
+	pen.strokeStyle = INK;
+	pen.lineWidth = 2;
+	pen.strokeRect(area.left, area.top, area.width, area.height);
+	// Clear of a mouse on a mere spot.
+	const above = area.top - LINE_HEIGHT - (area.width === 0 ? 18 : 12);
+	paintWords(pen, name, { x: area.left, y: above >= 0 ? above : area.top + 4 }, page.width);
+}
+
 /** The picture that is sent: `page`, `width` wide on its own scale, with `marks` on it, cut to `sent`. */
 export function drawnPicture(
 	page: HTMLImageElement,
@@ -90,6 +105,9 @@ function stroke(pen: CanvasRenderingContext2D, path: Path2D): void {
 function linesOf(mark: Exclude<Mark, { readonly kind: "words" }>): Path2D {
 	const path = new Path2D();
 	switch (mark.kind) {
+		case "thing":
+			path.rect(mark.area.left, mark.area.top, mark.area.width, mark.area.height);
+			return path;
 		case "box": {
 			const { left, top, width, height } = areaBetween(mark.from, mark.to);
 			path.rect(left, top, width, height);
@@ -166,8 +184,9 @@ function paintNumber(pen: CanvasRenderingContext2D, mark: Mark, number: number):
 
 function startOf(mark: Mark): Point {
 	switch (mark.kind) {
+		case "thing":
 		case "box": {
-			const { left, top } = areaBetween(mark.from, mark.to);
+			const { left, top } = anchorOf(mark);
 			return { x: left, y: top };
 		}
 		case "arrow":

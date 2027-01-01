@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0]
+
+### Added
+
+- Click a thing on the held page and its note opens on it. A mouse over it shows what a click would take: the whole button or link, a message, a line of text, or the spot in free room. Dragging still draws.
+
+### Changed
+
+- A place above and beside a thing is told as both.
+
+### Fixed
+
+- In a long conversation the picture showed the messages a little higher or lower than they stood.
+
 ## [0.3.0]
 
 ### Changed

@@ -15,7 +15,7 @@ Needs Pi Roam 1.12 or a newer 1.x.
 ## Use it
 
 1. Press the crossed pen and ruler at the top right of any page. On a phone it may be under **⋯**. It is also in ⌘K as **Draw on this page**, where you can give it a key. A key also catches an open menu, which a press on the button closes.
-2. Pick **Box**, **Arrow**, **Line** or **Words** and drag on the page. Each mark gets a number and opens a note right there. Write what you mean and press Enter: that keeps the note and sends nothing. Press a mark in the list below to change its note; the × takes it back.
+2. Click a thing: a button, a heading, a message, or free room. Or drag around something, or pick **Arrow**, **Line** or **Words** and drag. Each gets a number and opens a note right there. Write what you mean and press Enter: that keeps the note and sends nothing. Press a mark in the list below to change its note; the × takes it back.
 3. What stays bright is what is sent, and a small preview shows it. That is the page around your marks unless you pick **Whole page** or **Part I choose**. A mark is never left out.
 4. Add a message about it all if you like, and choose the session if it isn't the open one. Press **Send**, or Enter in the message. Shift+Enter makes a new line.
 

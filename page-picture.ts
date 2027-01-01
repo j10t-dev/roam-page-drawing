@@ -86,9 +86,18 @@ function writeState(live: Element, copy: Element): void {
 	}
 	if (live instanceof HTMLOptionElement) copy.toggleAttribute("selected", live.selected);
 	if (live instanceof HTMLTextAreaElement) copy.textContent = live.value;
-	// A browser leaves out what is far from the window, and a copy it hasn't laid out yet is.
-	if (copy instanceof HTMLElement && getComputedStyle(live).contentVisibility === "auto")
-		setStyle(copy, { "content-visibility": "visible" });
+	// A browser leaves out what is far from the window, and a copy it hasn't laid out yet is. It has guessed how high
+	// that is, and what is in view stands where the guesses put it.
+	if (
+		copy instanceof HTMLElement &&
+		live instanceof HTMLElement &&
+		getComputedStyle(live).contentVisibility === "auto"
+	)
+		setStyle(copy, {
+			"content-visibility": "visible",
+			"box-sizing": "border-box",
+			height: `${live.getBoundingClientRect().height}px`,
+		});
 	// By place, before any of them is replaced.
 	const copies = [...copy.children];
 	const scroll = live === document.documentElement ? undefined : scrollOf(live);
