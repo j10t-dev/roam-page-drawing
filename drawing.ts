@@ -10,13 +10,14 @@ const Point = obj({ x: num(), y: num() });
 /** A spot on the page, in CSS pixels from its top left corner. */
 export type Point = Static<typeof Point>;
 
+const text = str({ max: 500 });
 const Mark = union([
-	obj({ kind: lit("box"), from: Point, to: Point }),
-	obj({ kind: lit("arrow"), from: Point, to: Point }),
-	obj({ kind: lit("line"), points: arr(Point, { min: 1 }) }),
-	obj({ kind: lit("words"), at: Point, text: str({ max: 500 }) }),
+	obj({ kind: lit("box"), from: Point, to: Point, text }),
+	obj({ kind: lit("arrow"), from: Point, to: Point, text }),
+	obj({ kind: lit("line"), points: arr(Point, { min: 1 }), text }),
+	obj({ kind: lit("words"), at: Point, text }),
 ]);
-/** One thing drawn. An arrow points at `to`. */
+/** One thing drawn, and the note on it, which may be blank. An arrow points at `to`. */
 export type Mark = Static<typeof Mark>;
 
 /** The page as it was when it was held still: its picture as a data address, and what it showed where. */
@@ -53,9 +54,9 @@ export function startedMark(kind: Mark["kind"], at: Point): Mark {
 	switch (kind) {
 		case "box":
 		case "arrow":
-			return { kind, from: at, to: at };
+			return { kind, from: at, to: at, text: "" };
 		case "line":
-			return { kind, points: [at] };
+			return { kind, points: [at], text: "" };
 		case "words":
 			return { kind, at, text: "" };
 	}
@@ -72,6 +73,11 @@ export function drawnTo(mark: Mark, to: Point): Mark {
 		case "words":
 			return { ...mark, at: to };
 	}
+}
+
+/** Whether nothing would be left of `mark`: words without a word. */
+export function isBlank(mark: Mark): boolean {
+	return mark.kind === "words" && mark.text.trim() === "";
 }
 
 /** The rectangle with the corners `one` and `other`. */
@@ -120,10 +126,14 @@ export function sentArea(
 	const all = { left: 0, top: 0, width: page.width, height: page.height };
 	if (shows === "page" || (shows === "marks" && marks.length === 0)) return all;
 	const room = shows === "marks" ? ROOM : LINE_ROOM;
-	const drawn = marks.map((mark) => {
-		const { left, top, width, height } = mark.kind === "words" ? wordsArea(mark, page.width) : areaOf(mark);
-		return { left: left - room, top: top - room, width: width + 2 * room, height: height + 2 * room };
-	});
+	const drawn = marks
+		.flatMap((mark) => (mark.text.trim() === "" ? [areaOf(mark)] : [areaOf(mark), noteArea(mark, page)]))
+		.map(({ left, top, width, height }) => ({
+			left: left - room,
+			top: top - room,
+			width: width + 2 * room,
+			height: height + 2 * room,
+		}));
 	const areas = shows === "marks" ? drawn : [shows, ...drawn];
 	const left = Math.min(...areas.map((area) => area.left));
 	const top = Math.min(...areas.map((area) => area.top));
@@ -132,11 +142,21 @@ export function sentArea(
 	return overlap(all, { left, top, width: right - left, height: bottom - top });
 }
 
-/** The most room the words of a mark can take: how wide letters are is only known where they are painted. */
-function wordsArea({ at, text }: Extract<Mark, { readonly kind: "words" }>, pageWidth: number): Area {
-	const lines = text.split("\n").reduce((count, line) => count + Math.ceil((line.length + 1) / 20), 0);
-	const left = Math.max(0, Math.min(at.x, pageWidth - WORDS_ROOM.width));
-	return { left, top: at.y, width: WORDS_ROOM.width, height: lines * WORDS_ROOM.line };
+/** Where the note on `mark` starts on the page: under it, inside where the page ends below it, or beside an arrow's end. */
+export function noteSpot(mark: Mark, page: Pick<StillPage, "height">): Point {
+	if (mark.kind === "words") return mark.at;
+	if (mark.kind === "arrow") return { x: mark.from.x + 16, y: Math.max(0, mark.from.y - 15) };
+	const { left, top, height } = areaOf(mark);
+	const under = top + height + 8;
+	return under + 2 * WORDS_ROOM.line <= page.height ? { x: left, y: under } : { x: left + 14, y: top + 14 };
+}
+
+/** The most room the note on `mark` can take: how wide letters are is only known where they are painted. */
+function noteArea(mark: Mark, page: Pick<StillPage, "width" | "height">): Area {
+	const { x, y } = noteSpot(mark, page);
+	const lines = mark.text.split("\n").reduce((count, line) => count + Math.ceil((line.length + 1) / 20), 0);
+	const left = Math.max(0, Math.min(x, page.width - WORDS_ROOM.width));
+	return { left, top: y, width: WORDS_ROOM.width, height: lines * WORDS_ROOM.line };
 }
 
 /** The shortest words for where `mark` is: the named part right around it, or the nearest one. */
@@ -160,7 +180,8 @@ export function drawingMessage(
 	const shownAddress = isWhole ? address : (address.split("/-/")[0] ?? "");
 	const lines = marks.map((mark, index) => {
 		const target = targetOf(mark);
-		return `${index + 1}. ${markWords(mark)}\n${placeWords(target, withoutUnseen(parts, { sent, target }))}`;
+		const note = mark.kind === "words" || mark.text.trim() === "" ? "" : `${mark.text.trim()}\n   `;
+		return `${index + 1}. ${note}${markWords(mark)}\n${placeWords(target, withoutUnseen(parts, { sent, target }))}`;
 	});
 	return [
 		sentence.trim(),

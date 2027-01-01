@@ -38,7 +38,7 @@ const drawn = (marks: readonly Mark[], rest: Partial<Drawing> = {}): Pick<Drawin
 	sentence: "",
 	...rest,
 });
-const ABOVE_THE_FOOT: Mark = { kind: "box", from: { x: 290, y: 745 }, to: { x: 10, y: 720 } };
+const ABOVE_THE_FOOT: Mark = { kind: "box", from: { x: 290, y: 745 }, to: { x: 10, y: 720 }, text: "" };
 
 describe("what an agent reads about a drawing", () => {
 	it("GIVEN a box on free room WHEN it is sent THEN the message has the sentence, the page, what is around it and what is next to it", () => {
@@ -54,16 +54,27 @@ describe("what an agent reads about a drawing", () => {
 	});
 
 	it("GIVEN a box around the foot WHEN it is sent THEN what it covers is named, by the outermost parts", () => {
-		const message = drawingMessage(drawn([{ kind: "box", from: { x: 0, y: 748 }, to: { x: 300, y: 800 } }]), PAGE);
+		const message = drawingMessage(
+			drawn([{ kind: "box", from: { x: 0, y: 748 }, to: { x: 300, y: 800 }, text: "" }]),
+			PAGE,
+		);
 		assert.match(message, /Under it: link "Home" \(`data-coding-pi-mark`\), button "Settings"\.$/);
 	});
 
 	it("GIVEN an arrow WHEN it is sent THEN the place is that of its tip", () => {
-		const message = drawingMessage(drawn([{ kind: "arrow", from: { x: 600, y: 400 }, to: { x: 25, y: 775 } }]), PAGE);
+		const message = drawingMessage(
+			drawn([{ kind: "arrow", from: { x: 600, y: 400 }, to: { x: 25, y: 775 }, text: "" }]),
+			PAGE,
+		);
 		assert.match(
 			message,
 			/1\. An arrow from X 600, Y 400 to X 25, Y 775\. .*\n {3}Inside: link "Home" \(`data-coding-pi-mark`\), in `data-coding-rail-foot`, in sidebar "Projects"/,
 		);
+	});
+
+	it("GIVEN a note on a box WHEN it is sent THEN it stands first, with the box it is on", () => {
+		const message = drawingMessage(drawn([{ ...ABOVE_THE_FOOT, text: " Bar here " }]), PAGE);
+		assert.match(message, /\n1\. Bar here\n {3}A box, X 10 to 290, Y 720 to 745\.\n {3}Inside: /);
 	});
 
 	it("GIVEN a part of the page chosen WHEN it is sent THEN every mark is told, and what is not all in the picture is not named", () => {
@@ -88,7 +99,7 @@ describe("what an agent reads about a drawing", () => {
 });
 
 describe("the part of a page that is sent", () => {
-	const FAR: Mark = { kind: "box", from: { x: 600, y: 400 }, to: { x: 700, y: 450 } };
+	const FAR: Mark = { kind: "box", from: { x: 600, y: 400 }, to: { x: 700, y: 450 }, text: "" };
 
 	it("GIVEN marks WHEN nothing was chosen THEN it is the page around all of them, with room, and never beyond the page", () => {
 		assert.deepEqual(sentArea(drawn([ABOVE_THE_FOOT], { shows: "marks" }), PAGE), {

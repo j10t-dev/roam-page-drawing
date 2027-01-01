@@ -3,7 +3,16 @@
 
 import { Button, IconButton, SegmentedControl, TextArea } from "@earendil-works/elanor-react";
 import { CloseIcon, CloseSmallIcon, DeleteIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type KeyboardEvent,
+	type PointerEvent,
+	type ReactNode,
+	type RefObject,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import styles from "./draw-layer.module.css";
 import {
 	areaBetween,
@@ -11,9 +20,11 @@ import {
 	type Drawing,
 	drawingMessage,
 	drawnTo,
+	isBlank,
 	isSlip,
 	type Mark,
 	MOST_MARKS,
+	noteSpot,
 	type Point,
 	type StillPage,
 	sentArea,
@@ -63,9 +74,7 @@ export function DrawLayer({
 	const sendButton = useRef<HTMLButtonElement>(null);
 	const { shows, sentence, session } = drawing;
 	// Words left blank are there only while they are being written: a reload may have left some.
-	const marks = drawing.marks.filter(
-		(mark, index) => index === writing || mark.kind !== "words" || mark.text.trim() !== "",
-	);
+	const marks = drawing.marks.filter((mark, index) => index === writing || !isBlank(mark));
 
 	const sent = sentArea({ marks, shows }, still);
 
@@ -111,9 +120,10 @@ export function DrawLayer({
 			return;
 		}
 		// Blank words from before went when this was pressed.
-		const before = marks.filter((mark) => mark.kind !== "words" || mark.text.trim() !== "");
-		if (ended.mark.kind === "words") setWriting(before.length);
-		else if (isSlip(areaOf(ended.mark))) return;
+		const before = marks.filter((mark) => !isBlank(mark));
+		if (ended.mark.kind !== "words" && isSlip(areaOf(ended.mark))) return;
+		// Each opens its note, right where it was drawn.
+		setWriting(before.length);
 		onChange({ marks: [...before, ended.mark] });
 	};
 	const takeBack = (index: number): void => {
@@ -128,7 +138,8 @@ export function DrawLayer({
 			data-page-drawing=""
 			onCancel={(event) => {
 				event.preventDefault();
-				if (!sending) onClose();
+				if (writing !== undefined) setWriting(undefined);
+				else if (!sending) onClose();
 			}}
 			ref={dialog}
 		>
@@ -145,6 +156,18 @@ export function DrawLayer({
 					role="img"
 					width={page?.naturalWidth ?? still.width}
 				/>
+				{written === undefined || writing === undefined ? null : (
+					<NoteBox
+						canvas={canvas}
+						key={writing}
+						mark={written}
+						number={writing + 1}
+						onKeep={() => setWriting(undefined)}
+						onTakeBack={() => takeBack(writing)}
+						onWrite={(text) => onChange({ marks: marks.with(writing, { ...written, text }) })}
+						page={still}
+					/>
+				)}
 			</div>
 			<div className={styles.panel}>
 				<div className={styles.row}>
@@ -215,7 +238,14 @@ export function DrawLayer({
 							// A mark is told apart by its number alone: two may be alike.
 							// biome-ignore lint/suspicious/noArrayIndexKey: the number is what the row shows and takes back.
 							<li className={styles.mark} key={index}>
-								<span>{t("mark", index + 1, t(mark.kind), shortPlace(mark, still.parts))}</span>
+								<button
+									disabled={sending}
+									onClick={() => setWriting(index)}
+									title={t("writeOn", index + 1)}
+									type="button"
+								>
+									{t("mark", index + 1, t(mark.kind), mark.text.trim() || shortPlace(mark, still.parts))}
+								</button>
 								<IconButton
 									aria-label={t("takeBack", index + 1)}
 									density="compact"
@@ -230,63 +260,38 @@ export function DrawLayer({
 						))}
 					</ul>
 				)}
-				{written?.kind === "words" && writing !== undefined ? (
-					<div className={`${styles.row} ${styles.writing}`}>
-						<TextArea
-							aria-label={t("wordsLabel")}
-							// Opened by a press on the picture, to write there.
-							autoFocus
-							className={styles.text}
-							key={`words ${writing}`}
-							maxLength={500}
-							onKeyDown={(event) => isEnter(event) && setWriting(undefined)}
-							onValueChange={(text: string) => onChange({ marks: marks.with(writing, { ...written, text }) })}
-							placeholder={t("wordsHint")}
-							rows={1}
-							value={written.text}
-						/>
-						<Button density="compact" hierarchy="secondary" onClick={() => setWriting(undefined)}>
-							{t("keep")}
+				<div className={`${styles.row} ${styles.writing}`}>
+					{page === undefined ? null : <Preview marks={marks} page={page} sent={sent} width={still.width} />}
+					<TextArea
+						aria-label={t("sentence")}
+						className={styles.text}
+						key="sentence"
+						maxLength={4000}
+						onKeyDown={(event) => isEnter(event) && sendButton.current?.click()}
+						onValueChange={(next: string) => onChange({ sentence: next })}
+						placeholder={t("sentenceHint")}
+						readOnly={sending}
+						rows={2}
+						value={sentence}
+					/>
+					<SessionChoice disabled={sending} onChoose={(next) => onChange({ session: next })} session={session} />
+					{session === null || page === undefined ? (
+						<Button density="compact" disabled>
+							{t("send")}
 						</Button>
-					</div>
-				) : (
-					<div className={`${styles.row} ${styles.writing}`}>
-						{page === undefined ? null : <Preview marks={marks} page={page} sent={sent} width={still.width} />}
-						<TextArea
-							aria-label={t("sentence")}
-							className={styles.text}
-							key="sentence"
-							maxLength={4000}
-							onKeyDown={(event) => isEnter(event) && sendButton.current?.click()}
-							onValueChange={(next: string) => onChange({ sentence: next })}
-							placeholder={t("sentenceHint")}
-							readOnly={sending}
-							rows={2}
-							value={sentence}
-						/>
-						<SessionChoice
-							disabled={sending}
-							onChoose={(next) => onChange({ session: next })}
+					) : (
+						<SendButton
+							button={sendButton}
+							key={session}
+							message={() => drawingMessage({ marks, shows, sentence }, still)}
+							onSending={setSending}
+							onSent={onSent}
+							picture={() => pngOf(drawnPicture(page, { width: still.width, marks, sent }))}
+							requestId={drawing.requestId}
 							session={session}
 						/>
-						{session === null || page === undefined ? (
-							<Button density="compact" disabled>
-								{t("send")}
-							</Button>
-						) : (
-							<SendButton
-								button={sendButton}
-								key={session}
-								message={() => drawingMessage({ marks, shows, sentence }, still)}
-								onSending={setSending}
-								onSent={onSent}
-								picture={() => pngOf(drawnPicture(page, { width: still.width, marks, sent }))}
-								requestId={drawing.requestId}
-								session={session}
-							/>
-						)}
-					</div>
-				)}
+					)}
+				</div>
 			</div>
 		</dialog>
 	);
@@ -302,6 +307,74 @@ function isEnter(event: KeyboardEvent): boolean {
 	event.preventDefault();
 	return true;
 }
+
+/** The note on `mark`, written right at it. Enter keeps it and sends nothing. */
+function NoteBox({
+	canvas,
+	page,
+	mark,
+	number,
+	onWrite,
+	onKeep,
+	onTakeBack,
+}: {
+	readonly canvas: RefObject<HTMLCanvasElement | null>;
+	readonly page: StillPage;
+	readonly mark: Mark;
+	readonly number: number;
+	readonly onWrite: (text: string) => void;
+	readonly onKeep: () => void;
+	readonly onTakeBack: () => void;
+}): ReactNode {
+	const { t } = useMessages(messages);
+	const box = useRef<HTMLDivElement>(null);
+	const spot = noteSpot(mark, page);
+	useLayoutEffect(() => {
+		const place = (): void => {
+			const held = canvas.current;
+			const stage = held?.parentElement;
+			if (!held || !stage || box.current === null) return;
+			const scale = held.offsetWidth / page.width;
+			// As near as it fits: under the note's own place on the picture, or above the mark.
+			const below = held.offsetTop + spot.y * scale + NOTE_GAP;
+			const fits = below + box.current.offsetHeight <= stage.offsetHeight;
+			const above = held.offsetTop + areaOf(mark).top * scale - box.current.offsetHeight - NOTE_GAP;
+			const left = Math.min(held.offsetLeft + spot.x * scale, stage.offsetWidth - box.current.offsetWidth);
+			box.current.style.left = `${Math.max(0, left)}px`;
+			box.current.style.top = `${Math.max(0, fits ? below : above)}px`;
+		};
+		place();
+		addEventListener("resize", place);
+		return () => removeEventListener("resize", place);
+	});
+	return (
+		<div className={styles.note} ref={box}>
+			<TextArea
+				aria-label={t("noteLabel", number)}
+				// Opened by drawing the mark, to write about it.
+				autoFocus
+				maxLength={500}
+				onKeyDown={(event) => isEnter(event) && onKeep()}
+				onValueChange={onWrite}
+				placeholder={t("noteHint")}
+				rows={2}
+				value={mark.text}
+			/>
+			<div className={styles.row}>
+				<Button density="compact" hierarchy="tertiary" onClick={onTakeBack}>
+					{t("takeBack", number)}
+				</Button>
+				<span className={styles.gap} />
+				<Button density="compact" hierarchy="secondary" onClick={onKeep}>
+					{t("keep")}
+				</Button>
+			</div>
+		</div>
+	);
+}
+
+/** Between a mark's note on the picture and the box it is written in. */
+const NOTE_GAP = 34;
 
 /** The picture that is sent, small. */
 function Preview({

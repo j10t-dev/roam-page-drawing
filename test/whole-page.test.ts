@@ -14,7 +14,8 @@ import { DESKTOP, type OpenedPage, openPage, owner } from "@earendil-works/pi-ro
 
 const BUTTON = "[data-page-drawing-button]";
 const PICTURE = "[data-page-drawing] canvas";
-const MESSAGE = "[data-page-drawing] textarea";
+const NOTE = '[data-page-drawing] textarea[aria-label="Your note on 1"]';
+const MESSAGE = '[data-page-drawing] textarea[aria-label="Your message"]';
 
 let folder: string;
 let page: OpenedPage;
@@ -65,20 +66,19 @@ it("GIVEN an open session WHEN the page is drawn on and loaded again THEN the dr
 	// From the middle of the page, as an arrow, to just above the Pi symbol.
 	await browser.click("[data-page-drawing] [role=group] button:nth-child(2)");
 	await browser.drag(PICTURE, home.x, home.y - 30);
-	await browser.type(MESSAGE, "Put a small usage bar here.");
+	await browser.type(NOTE, "A small usage bar");
+	await browser.enter();
+	await browser.type(MESSAGE, "For both plans, please.");
 	if (process.env.PI_ROAM_SHOTS !== undefined)
 		await browser.screenshot(join(process.env.PI_ROAM_SHOTS, "drawing.png"));
 	await browser.reload();
 	await browser.click(BUTTON);
 	await browser.settled(PICTURE);
 
-	assert.match(
-		await browser.text("[data-page-drawing] ul"),
-		/^1 Arrow · sidebar "Projects and sessions", above link "Home"$/,
-	);
+	assert.match(await browser.text("[data-page-drawing] ul"), /^1 Arrow · A small usage bar$/);
 	assert.equal(
 		await browser.evaluate(`document.querySelector(${JSON.stringify(MESSAGE)}).value`),
-		"Put a small usage bar here.",
+		"For both plans, please.",
 	);
 	assert.equal(await browser.text("[data-page-drawing] option:checked"), "Plan the beds · Garden");
 	assert.deepEqual(browser.errors.splice(0), []);

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0]
+
+### Changed
+
+- Each box, arrow and line takes a note of its own, written right at it. It opens when you draw one; press a mark in the list to open it again. Enter keeps the note and sends nothing. Notes show on the picture, and the agent reads each with its mark.
+- Escape closes an open note first, then the drawing.
+
 ## [0.2.0]
 
 ### Changed

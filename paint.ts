@@ -1,7 +1,7 @@
 // Paints a drawing: the still page, the marks with their numbers, and what was cut off. The same for the screen and for
 // the picture that is sent, so that a person sees exactly what goes.
 
-import { areaBetween, type Mark, type Point, WORDS_ROOM } from "./drawing.ts";
+import { areaBetween, type Mark, noteSpot, type Point, WORDS_ROOM } from "./drawing.ts";
 import type { Area } from "./page-parts.ts";
 
 /** Told from Roam's own colours, light and dark, by its hue and its white edge. */
@@ -25,8 +25,9 @@ export function paint(
 	pen.lineCap = "round";
 	pen.lineJoin = "round";
 	for (const [index, mark] of marks.entries()) {
-		if (mark.kind === "words") paintWords(pen, mark.text.trim() === "" ? "…" : mark.text, mark.at, width);
-		else stroke(pen, linesOf(mark));
+		if (mark.kind !== "words") stroke(pen, linesOf(mark));
+		const note = mark.text.trim() === "" && mark.kind === "words" ? "…" : mark.text.trim();
+		if (note !== "") paintWords(pen, note, noteSpot(mark, { height: canvas.height / scale }), width);
 		paintNumber(pen, mark, index + 1);
 	}
 }

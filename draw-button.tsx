@@ -42,7 +42,7 @@ const StillSlot = drawingWeb.pageSlot<StillPage | null>("still-page", {
 /** What was drawn on it. Apart from the page's picture, which is large and doesn't change. */
 const DrawingSlot = drawingWeb.pageSlot<Drawing | null>("drawing", {
 	initial: null,
-	stored: { version: 2, schema: nullable(Drawing), evict: "last" },
+	stored: { version: 3, schema: nullable(Drawing), evict: "last" },
 });
 
 const INFO = ["info"] as const;

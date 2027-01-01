@@ -63,21 +63,27 @@ describe("a drawing on a still page", () => {
 			LONG,
 		);
 
-	it("GIVEN a box, words and a message WHEN a send fails and is tried again THEN both go under one id, with the picture, and the drawing was kept", async () => {
+	it("GIVEN a box with a note, words and a message WHEN a send fails and is tried again THEN both go under one id, with the picture, and the drawing was kept", async () => {
 		const page = await open();
+		const submits = page.calls.hold(AgentConversation, "submit");
 		await page.drag([20, 20], [150, 60]);
+		await page.user.type(await page.screen.findByLabelText("Your note on 1"), "Too wide");
+		await canSend(page);
+		await page.user.keyboard("{Enter}");
+		await waitFor(() => assert.equal(page.screen.queryByLabelText("Your note on 1"), null));
 		await press(page, "Words");
 		await page.drag([30, 100], [30, 100]);
-		await page.user.type(await page.screen.findByLabelText("Words on the picture"), "here");
+		await page.user.type(await page.screen.findByLabelText("Your note on 2"), "here");
 		await page.user.keyboard("{Enter}");
 		await page.user.type(await page.screen.findByLabelText("Your message"), "A bar.");
 		await page.user.keyboard("{Shift>}{Enter}{/Shift}Small.");
 		await canSend(page);
 
-		const first = page.calls.hold(AgentConversation, "submit");
 		await page.user.keyboard("{Enter}");
-		const [refused] = (await first.made).args as [Sent];
-		first.refuse(new Error("the line dropped"));
+		const [refused] = (await submits.made).args as [Sent];
+		// The first call there was is this one: Enter in a note had sent nothing.
+		assert.match(refused.parts[0], /^A bar\./);
+		submits.refuse(new Error("the line dropped"));
 		await page.screen.findByText(/the line dropped/, {}, LONG);
 		const second = page.calls.hold(AgentConversation, "submit");
 		await press(page, "Send");
@@ -87,7 +93,10 @@ describe("a drawing on a still page", () => {
 		await waitFor(() => assert.deepEqual(page.sent, ["Plans"]), LONG);
 		assert.equal(taken.requestId, refused.requestId);
 		assert.match(taken.parts[0], /^A bar\.\nSmall\.\n\n/);
-		assert.match(taken.parts[0], /\n1\. A box, X 20 to 150, Y 20 to 60\.\n {3}Inside: sidebar "Places"\./);
+		assert.match(
+			taken.parts[0],
+			/\n1\. Too wide\n {3}A box, X 20 to 150, Y 20 to 60\.\n {3}Inside: sidebar "Places"\./,
+		);
 		assert.match(taken.parts[0], /\n2\. The words "here", at X 30, Y 100\./);
 		assert.deepEqual([taken.parts[1].type, taken.parts[1].label], ["pi.files.file", "drawing on the page.png"]);
 	});
@@ -128,7 +137,7 @@ describe("a drawing on a still page", () => {
 		assert.equal(page.screen.queryByRole("list", { name: "Your marks" }), null);
 
 		await page.drag([20, 20], [150, 60]);
-		await press(page, "Take back 1");
+		await page.user.click((await page.screen.findAllByRole("button", { name: "Take back 1" }, LONG))[0] as Element);
 
 		await waitFor(() => assert.equal(page.screen.queryByRole("list", { name: "Your marks" }), null));
 	});
