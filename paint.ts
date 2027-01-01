@@ -19,6 +19,9 @@ export function paint(
 ): void {
 	const { canvas } = pen;
 	pen.setTransform(1, 0, 0, 1, 0, 0);
+	// What shines through a photo is white, and nothing painted before stays there.
+	pen.fillStyle = EDGE;
+	pen.fillRect(0, 0, canvas.width, canvas.height);
 	pen.drawImage(page, 0, 0, canvas.width, canvas.height);
 	const scale = canvas.width / width;
 	pen.setTransform(scale, 0, 0, scale, 0, 0);
@@ -84,11 +87,11 @@ function canvasOf(width: number, height: number): CanvasRenderingContext2D {
 	return pen;
 }
 
-/** `canvas` as a PNG file. */
-export async function pngOf(canvas: HTMLCanvasElement): Promise<Blob> {
-	const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-	if (png === null) throw new Error("This browser made no picture of the drawing.");
-	return png;
+/** `canvas` as a file: a page's small letters stay sharp in a PNG, and a photo stays small as a JPEG. */
+export async function fileOf(canvas: HTMLCanvasElement, type: "image/png" | "image/jpeg"): Promise<Blob> {
+	const file = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92));
+	if (file === null) throw new Error("This browser made no picture of the drawing.");
+	return file;
 }
 
 /** Strokes `path` with a white edge, so that it shows on any page. */

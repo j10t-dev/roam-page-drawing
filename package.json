@@ -1,6 +1,6 @@
 {
 	"name": "j10t-page-drawing",
-	"version": "0.6.0",
+	"version": "0.7.0",
 	"description": "Holds the page still, lets you draw on it, and sends the picture to an agent with what was under your marks.",
 	"keywords": [
 		"pi-roam-plugin"

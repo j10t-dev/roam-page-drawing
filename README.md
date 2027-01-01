@@ -27,6 +27,12 @@ What isn't in the picture isn't told in words either.
 
 Your message in the chat lists your notes by their numbers, with "0 of 3 done" above them. The agent ticks one off once it has done and checked it, and its line under the note says what is different now. What it couldn't do stays open.
 
+## On a photo
+
+A message with a photo in it has **Draw on the photo** below it. Drag around what you mean, point an arrow at it or put words on it, and press **Use in message**. The marked photo then stands in the message in place of the plain one, as a file of its own. The plain file stays as it was.
+
+![A photo of a printed part held open, with a pink circle around a crack and the words "splits here"](docs/photo.png)
+
 ## What the agent gets
 
 Your own message in the chat, with the picture attached, and for each mark what lies around it, under it and next to it:
@@ -58,6 +64,8 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 - A 3D drawing may be missing from the picture too.
 - The picture can differ from the page by a pixel here and there. Animations stand still at their end.
 - A session that works on no machine can't take a picture.
+- In a new chat you can draw on a photo once the first message is sent: before that, Roam has not put the photo on a machine yet.
+- On a photo, closing without **Use in message** drops what you drew. Photos are JPEG, PNG and WebP files; the marked one is a JPEG.
 - The list of sessions holds the first page of them, by when they were last used.
 - A tick is the agent's word. It is told to check first, but nothing checks for it.
 - Messages sent before version 0.6 have no list.

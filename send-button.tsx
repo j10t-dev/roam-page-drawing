@@ -1,23 +1,16 @@
 // Sends a drawing to the agent of one session, as the person's own message with the picture attached.
 
 import { Button } from "@earendil-works/elanor-react";
-import type { Context, SessionId } from "@earendil-works/pi-roam/v1";
+import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { Files } from "@earendil-works/pi-roam/v1/files";
-import { type MentionPart, mentionPart } from "@earendil-works/pi-roam/v1/mentions";
+import { mentionPart } from "@earendil-works/pi-roam/v1/mentions";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
-import {
-	ErrorLine,
-	type PlainAccess,
-	useAction,
-	useHeld,
-	useMessages,
-	useWorkspace,
-} from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, useAction, useHeld, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ReactNode, Ref } from "react";
+import { attachPicture } from "./attach-picture.ts";
 import { NotesMention, type SentNotes } from "./contract.ts";
 import styles from "./draw-layer.module.css";
-import { FileMention, type FileOnMachine } from "./file-mention.ts";
 import { messages } from "./messages.ts";
 
 const INFO = ["info"] as const;
@@ -73,7 +66,11 @@ export function SendButton({
 		if (send === undefined || plain === undefined || machine === undefined) return;
 		onSending(true);
 		const result = await action.run(async (context) => {
-			const attached = await attach(await picture(), { files: plain, machine, failed: t("notAttached") }, context);
+			const attached = await attachPicture(
+				await picture(),
+				{ files: plain, machine, name: PICTURE, failed: t("notAttached") },
+				context,
+			);
 			const listed =
 				notes.length === 0
 					? []
@@ -103,26 +100,4 @@ export function SendButton({
 			{ready || refusal !== undefined ? null : <span className={styles.quiet}>{t("connecting")}</span>}
 		</>
 	);
-}
-
-/** Puts `picture` where Pi Roam keeps what people attach, on `machine`. */
-async function attach(
-	picture: Blob,
-	{
-		files,
-		machine,
-		failed,
-	}: {
-		readonly files: PlainAccess<typeof Files>;
-		readonly machine: FileOnMachine["machine"];
-		readonly failed: string;
-	},
-	context: Context,
-): Promise<MentionPart> {
-	const { url, path } = await files.attach({ name: PICTURE }, context);
-	const answer = await fetch(url, { method: "PUT", body: picture, signal: context.abortSignal ?? null }).catch(
-		() => undefined,
-	);
-	if (answer?.ok !== true) throw new Error(failed);
-	return mentionPart(FileMention, { machine, path }, PICTURE);
 }

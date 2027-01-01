@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0]
+
+### Added
+
+- **Draw on the photo**, below a message with a photo in it: circle what you mean, point at it or write on it, and the marked photo takes the plain one's place in the message.
+
 ## [0.6.0]
 
 ### Added
