@@ -1,0 +1,281 @@
+// A drawing on a page that was held still: its marks, and the words an agent reads about them.
+
+import { arr, int, lit, nullable, num, obj, SessionId, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import { Area, overlap, type Part, Parts } from "./page-parts.ts";
+
+/** How many marks one drawing takes. */
+export const MOST_MARKS = 30;
+
+const Point = obj({ x: num(), y: num() });
+/** A spot on the page, in CSS pixels from its top left corner. */
+export type Point = Static<typeof Point>;
+
+const Mark = union([
+	obj({ kind: lit("box"), from: Point, to: Point }),
+	obj({ kind: lit("arrow"), from: Point, to: Point }),
+	obj({ kind: lit("line"), points: arr(Point, { min: 1 }) }),
+	obj({ kind: lit("words"), at: Point, text: str({ max: 500 }) }),
+]);
+/** One thing drawn. An arrow points at `to`. */
+export type Mark = Static<typeof Mark>;
+
+/** The page as it was when it was held still: its picture as a data address, and what it showed where. */
+export const StillPage = obj({
+	address: str(),
+	width: int({ min: 1 }),
+	height: int({ min: 1 }),
+	picture: str(),
+	parts: Parts,
+});
+export type StillPage = Static<typeof StillPage>;
+
+/**
+ * What a person adds to a still page, with the id it will be sent under, so that sending the same twice counts once.
+ * `kept` is the part of the page that is sent: all of it when `null`.
+ */
+export const Drawing = obj({
+	requestId: str(),
+	marks: arr(Mark, { max: MOST_MARKS }),
+	kept: nullable(Area),
+	sentence: str({ max: 4000 }),
+	session: nullable(SessionId),
+});
+export type Drawing = Static<typeof Drawing>;
+
+/** The mark a press of `kind` at `at` starts. */
+export function startedMark(kind: Mark["kind"], at: Point): Mark {
+	switch (kind) {
+		case "box":
+		case "arrow":
+			return { kind, from: at, to: at };
+		case "line":
+			return { kind, points: [at] };
+		case "words":
+			return { kind, at, text: "" };
+	}
+}
+
+/** `mark` once the pointer has moved on to `to`. Words go along with it. */
+export function drawnTo(mark: Mark, to: Point): Mark {
+	switch (mark.kind) {
+		case "box":
+		case "arrow":
+			return { ...mark, to };
+		case "line":
+			return { ...mark, points: [...mark.points, to] };
+		case "words":
+			return { ...mark, at: to };
+	}
+}
+
+/** The rectangle with the corners `one` and `other`. */
+export function areaBetween(one: Point, other: Point): Area {
+	return {
+		left: Math.min(one.x, other.x),
+		top: Math.min(one.y, other.y),
+		width: Math.abs(one.x - other.x),
+		height: Math.abs(one.y - other.y),
+	};
+}
+
+/** The rectangle `mark` takes up. Words count as the spot they start at. */
+export function areaOf(mark: Mark): Area {
+	switch (mark.kind) {
+		case "box":
+		case "arrow":
+			return areaBetween(mark.from, mark.to);
+		case "line": {
+			const xs = mark.points.map(({ x }) => x);
+			const ys = mark.points.map(({ y }) => y);
+			return areaBetween({ x: Math.min(...xs), y: Math.min(...ys) }, { x: Math.max(...xs), y: Math.max(...ys) });
+		}
+		case "words":
+			return areaBetween(mark.at, mark.at);
+	}
+}
+
+/** Whether `area` is too small to have been meant: a press that hardly moved. */
+export function isSlip({ width, height }: Area): boolean {
+	return width < 4 && height < 4;
+}
+
+/** Whether nothing of `mark` is in the part of the page that is sent. */
+export function isCutOff(mark: Mark, kept: Area | null): boolean {
+	return kept !== null && !meets(areaOf(mark), kept);
+}
+
+/** The shortest words for where `mark` is: the named part right around it, or the nearest one. */
+export function shortPlace(mark: Mark, parts: readonly Part[]): string {
+	const target = targetOf(mark);
+	const around = aroundOf(target, parts).find(({ name }) => name !== "");
+	const near = neighbours(target, parts)[0];
+	return [around?.name, near === undefined ? undefined : `${near.side} ${near.part.name}`]
+		.filter((words) => words !== undefined)
+		.join(", ");
+}
+
+/** What the agent reads with the picture: the person's sentence, then the page and each mark with what is under it. */
+export function drawingMessage(
+	{ marks, kept, sentence }: Pick<Drawing, "marks" | "kept" | "sentence">,
+	{ address, width, height, parts }: Omit<StillPage, "picture">,
+): string {
+	// What was cut off stays out of the words too.
+	const shown =
+		kept === null ? parts : parts.map((part) => (isShown(part, kept) ? part : { ...part, name: "", mark: "" }));
+	const size = `${width} × ${height} px`;
+	const cut = kept === null ? "" : ` It was cut to ${areaWords(kept)}.`;
+	const lines = marks.flatMap((mark, index) =>
+		isCutOff(mark, kept) ? [] : [`${index + 1}. ${markWords(mark)}\n${placeWords(targetOf(mark), shown)}`],
+	);
+	return [
+		sentence.trim(),
+		`The picture is a page of Pi Roam with my drawing on it. The page was ${size}, at \`${address}\`.${cut}`,
+		...(lines.length === 0
+			? []
+			: [
+					"My marks, by the number beside each. Places are in the page's pixels, from its top left corner. A `data-…` name is an attribute in the markup of Roam or one of its plugins: search their source for it to find the component.",
+					...lines,
+				]),
+	]
+		.filter((paragraph) => paragraph !== "")
+		.join("\n\n");
+}
+
+function isShown({ area }: Part, kept: Area): boolean {
+	const { width, height } = overlap(area, kept);
+	return width > 0 && height > 0;
+}
+
+function markWords(mark: Mark): string {
+	switch (mark.kind) {
+		case "box":
+			return `A box, ${areaWords(areaOf(mark))}.`;
+		case "arrow":
+			return `An arrow from ${pointWords(mark.from)} to ${pointWords(mark.to)}. What follows is about its tip.`;
+		case "line":
+			return `A line drawn by hand, ${areaWords(areaOf(mark))}.`;
+		case "words":
+			return `The words "${mark.text.trim()}", at ${pointWords(mark.at)}.`;
+	}
+}
+
+/** What `mark` is about: where an arrow points, else all it takes up. */
+function targetOf(mark: Mark): Area {
+	return mark.kind === "arrow" ? areaBetween(mark.to, mark.to) : areaOf(mark);
+}
+
+/** How many parts are named of those around a mark, and of those under it. */
+const MOST_AROUND = 4;
+const MOST_UNDER = 8;
+
+function placeWords(target: Area, parts: readonly Part[]): string {
+	const around = aroundOf(target, parts)
+		.filter(({ name, mark }) => name !== "" || mark !== "")
+		.slice(0, MOST_AROUND);
+	const under = underneath(target, parts);
+	const more = under.length > MOST_UNDER ? `, and ${under.length - MOST_UNDER} more` : "";
+	const near = neighbours(target, parts).map(({ side, part }) => `${side} ${partWords(part)}`);
+	return [
+		around.length === 0 ? "" : `   Inside: ${around.map(partWords).join(", in ")}.`,
+		under.length === 0 ? "" : `   Under it: ${under.slice(0, MOST_UNDER).map(partWords).join(", ")}${more}.`,
+		near.length === 0 ? "" : `   Nearest: ${near.join(", ")}.`,
+	]
+		.filter((line) => line !== "")
+		.join("\n");
+}
+
+/** The parts all of `target` lies in, from the smallest outwards. */
+function aroundOf(target: Area, parts: readonly Part[]): Part[] {
+	// A part comes after the one around it, so the last one that holds the target is the innermost.
+	const innermost = parts.findLast(({ area }) => holds(area, target));
+	if (innermost === undefined) return [];
+	return [innermost, ...partsAround(innermost, parts)].filter(({ area }) => holds(area, target));
+}
+
+/** The parts mostly covered by `target`: the outermost ones with a name, without what is in them. */
+function underneath(target: Area, parts: readonly Part[]): Part[] {
+	const covered = new Set(
+		parts.filter(({ name, area }) => {
+			const shared = overlap(area, target);
+			return name !== "" && shared.width * shared.height > 0.6 * area.width * area.height;
+		}),
+	);
+	return [...covered].filter((part) => !partsAround(part, parts).some((outer) => covered.has(outer)));
+}
+
+/** The parts `part` is in, from the smallest outwards. */
+function partsAround(part: Part, parts: readonly Part[]): Part[] {
+	const outer = part.within === null ? undefined : parts[part.within];
+	return outer === undefined ? [] : [outer, ...partsAround(outer, parts)];
+}
+
+type Neighbour = {
+	readonly side: "above" | "below" | "left of" | "right of";
+	readonly part: Part;
+	readonly gap: number;
+};
+
+/** How far away, in pixels, a part still says where something is. */
+const NEAR = 250;
+
+/**
+ * The nearest named part on each side of `target`, the nearest first: it lies above the part below it, and so on. Only
+ * those in the same part of the page, as people see it, say where it is.
+ */
+function neighbours(target: Area, parts: readonly Part[]): Neighbour[] {
+	const around = aroundOf(target, parts).find(({ name }) => name !== "");
+	const sides = parts
+		.filter((part) => part.name !== "" && (around === undefined || partsAround(part, parts).includes(around)))
+		.map((part): Neighbour => {
+			const { left, top, width, height } = part.area;
+			const toRight = left - target.left - target.width;
+			const toLeft = target.left - left - width;
+			const down = top - target.top - target.height;
+			const up = target.top - top - height;
+			const across = Math.max(toRight, toLeft, 0);
+			const along = Math.max(down, up, 0);
+			const side = along >= across ? (down >= up ? "above" : "below") : toRight >= toLeft ? "left of" : "right of";
+			return { side, part, gap: Math.hypot(across, along) };
+		})
+		// Without a gap it is under the mark or around it.
+		.filter(({ gap }) => gap > 0 && gap <= NEAR)
+		// The smaller part of two as near is the one that says more.
+		.sort((one, other) => one.gap - other.gap || size(one.part.area) - size(other.part.area));
+	return sides.filter(({ side }, index) => sides.findIndex((other) => other.side === side) === index);
+}
+
+function size({ width, height }: Area): number {
+	return width * height;
+}
+
+function holds(outer: Area, inner: Area): boolean {
+	return (
+		outer.left <= inner.left &&
+		outer.top <= inner.top &&
+		outer.left + outer.width >= inner.left + inner.width &&
+		outer.top + outer.height >= inner.top + inner.height
+	);
+}
+
+/** Whether the two touch: a spot has no size, so sharing an edge counts. */
+function meets(one: Area, other: Area): boolean {
+	return (
+		one.left <= other.left + other.width &&
+		other.left <= one.left + one.width &&
+		one.top <= other.top + other.height &&
+		other.top <= one.top + one.height
+	);
+}
+
+function partWords({ name, mark }: Part): string {
+	if (mark === "") return name;
+	return name === "" ? `\`${mark}\`` : `${name} (\`${mark}\`)`;
+}
+
+function areaWords({ left, top, width, height }: Area): string {
+	return `X ${Math.round(left)} to ${Math.round(left + width)}, Y ${Math.round(top)} to ${Math.round(top + height)}`;
+}
+
+function pointWords({ x, y }: Point): string {
+	return `X ${Math.round(x)}, Y ${Math.round(y)}`;
+}

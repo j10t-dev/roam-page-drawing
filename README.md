@@ -1,0 +1,65 @@
+# Draw on the page
+
+Press one button and the page you are looking at holds still. Draw on it, write what should change, and send it to an agent, which gets the picture and the names of the parts under your marks.
+
+![A page of Pi Roam held still, with an arrow drawn from the chat to just above the Pi symbol, and below it the drawing tools, the message and the session it goes to](docs/drawing.png)
+
+## Install
+
+```sh
+pi-roam plugin install git:github.com/j10t-dev/roam-page-drawing
+```
+
+Needs Pi Roam 1.12 or a newer 1.x.
+
+## Use it
+
+1. Press the crossed pen and ruler at the top right of any page. On a phone it may be under **⋯**. It is also in ⌘K as **Draw on this page**, where you can give it a key. A key also catches an open menu, which a press on the button closes.
+2. Pick **Box**, **Arrow**, **Line** or **Words** and drag on the page. Each mark gets a number, and the list below says which part of the page it is on. The × beside one takes it back.
+3. **Crop** keeps only what you drag around. What you cut off is not sent, neither in the picture nor in words.
+4. Write your message, choose the session if it isn't the open one, and press **Send**.
+
+What you see is what is sent. Closing the drawing keeps it, also when you reload the page: the button has a dot while one waits. The bin throws it away.
+
+## What the agent gets
+
+Your own message in the chat, with the picture attached, and for each mark what lies around it, under it and next to it:
+
+```
+Put a small usage bar here.
+
+The picture is a page of Pi Roam with my drawing on it. The page was 1280 × 900 px, at `/w/…`.
+
+1. An arrow from X 640, Y 450 to X 32, Y 838. What follows is about its tip.
+   Inside: sidebar "Projects and sessions" (`data-coding-sidebar`).
+   Nearest: above link "Home" (`data-coding-pi-mark`).
+```
+
+The names in code are attributes in Roam's own markup. An agent that searches Roam's source for one finds the component.
+
+## How it works
+
+- **The picture** is drawn by your browser from a copy of the page's own elements and styles, in about half a second. Nothing asks for permission, and nothing outside the page can be in it. The browser's own screen capture was the other way: Firefox offers only whole windows or screens for it, and browsers on Android don't have it.
+- **The names** come from what screen readers use and from the `data-…` attributes Roam gives its parts, read at the same moment.
+- **Until you send it,** a drawing is kept in your browser alone. Sent, its picture is an attachment like any other, on the machine the session works on.
+
+## Limits
+
+- **HTML widgets and other sites' frames show as a striped box.** A page may not look into them. Their name and place still reach the agent.
+- A 3D drawing may be missing from the picture too.
+- The picture can differ from the page by a pixel here and there. Animations stand still at their end.
+- A session that works on no machine can't take a picture.
+- The list of sessions holds the first page of them, by when they were last used.
+- The agent is told names Roam's markup has today. An update of Roam may change them; the picture stays right.
+
+## Develop
+
+```sh
+npm install --ignore-scripts
+npm run format
+npm run check
+npm test            # the two with a whole page need Chrome or Chromium
+npm run test:page   # needs Chrome or Chromium
+```
+
+MIT.

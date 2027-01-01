@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "j10t.page-drawing",
+	"version": "0.1.0",
+	"title": "Draw on the page",
+	"description": "Holds the page still, lets you draw on it, and sends the picture to an agent with what was under your marks.",
+	"icon": "draw",
+	"requires": ["pi.chrome", "pi.files", "pi.sessions"]
+}

@@ -1,0 +1,93 @@
+// The button on a real page of Roam: what it opens, where the drawing goes by default, and that a reload loses nothing.
+// With PI_ROAM_SHOTS set, it also saves the README's picture there.
+import assert from "node:assert/strict";
+import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { DESKTOP, type OpenedPage, openPage, owner } from "@earendil-works/pi-roam/v1/testing";
+
+const BUTTON = "[data-page-drawing-button]";
+const PICTURE = "[data-page-drawing] canvas";
+const MESSAGE = "[data-page-drawing] textarea";
+
+let folder: string;
+let page: OpenedPage;
+
+before(async () => {
+	// A test server takes a plugin from a folder without `node_modules`.
+	const root = fileURLToPath(new URL("../", import.meta.url));
+	folder = await mkdtemp(join(tmpdir(), "page-drawing-"));
+	for (const name of await readdir(root))
+		if (/\.(ts|tsx|css|json)$/.test(name) && name !== "package-lock.json")
+			await cp(join(root, name), join(folder, name));
+	page = await openPage({ plugins: [folder], as: owner, viewport: DESKTOP }, context);
+});
+after(async () => {
+	await page?.close(context);
+	await rm(folder, { recursive: true, force: true });
+});
+
+it("GIVEN an open session WHEN the page is drawn on and loaded again THEN the drawing is still there, going to that session", async () => {
+	const { browser } = page;
+	const session = await page.server.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const by = { kind: "person", person: page.as.person } as const;
+		const project = await makeWorkspace(
+			things,
+			Project,
+			{ workspace: await things.pi({}, ctx), name: "Garden", input: { folder }, by },
+			ctx,
+		);
+		const made = await Promise.all(
+			["Plan the beds", "Order seeds"].map((name) =>
+				makeWorkspace(
+					things,
+					SessionWorkspace,
+					{ workspace: project.workspace, name, input: { model: null }, by },
+					ctx,
+				),
+			),
+		);
+		return made[0]?.workspace;
+	}, context);
+	await page.open(`/at/w/${session}?from=pi.coding.app`);
+	await browser.wait(`document.querySelector("[data-coding-pi-mark]") !== null`);
+
+	await browser.click(BUTTON);
+	await browser.settled(PICTURE);
+	const home = await placeOf("[data-coding-pi-mark]");
+	// From the middle of the page, as an arrow, to just above the Pi symbol.
+	await browser.click("[data-page-drawing] button[value=arrow], [data-page-drawing] [role=group] button:nth-child(2)");
+	await browser.drag(PICTURE, home.x, home.y - 30);
+	await browser.type(MESSAGE, "Put a small usage bar here.");
+	if (process.env.PI_ROAM_SHOTS !== undefined)
+		await browser.screenshot(join(process.env.PI_ROAM_SHOTS, "drawing.png"));
+	await browser.reload();
+	await browser.click(BUTTON);
+	await browser.settled(PICTURE);
+
+	assert.match(
+		await browser.text("[data-page-drawing] ul"),
+		/^1 Arrow · sidebar "Projects and sessions", above link "Home"$/,
+	);
+	assert.equal(
+		await browser.evaluate(`document.querySelector(${JSON.stringify(MESSAGE)}).value`),
+		"Put a small usage bar here.",
+	);
+	assert.equal(await browser.text("[data-page-drawing] option:checked"), "Plan the beds · Garden");
+	assert.deepEqual(browser.errors.splice(0), []);
+});
+
+/** Where the middle of the page's first `selector` is in the window while the page is held still. */
+async function placeOf(selector: string): Promise<{ readonly x: number; readonly y: number }> {
+	const live = await page.browser.box(selector);
+	const still = await page.browser.box(PICTURE);
+	const scale = still.width / DESKTOP.width;
+	return { x: still.x + (live.x + live.width / 2) * scale, y: still.y + (live.y + live.height / 2) * scale };
+}

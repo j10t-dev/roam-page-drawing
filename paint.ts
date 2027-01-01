@@ -1,0 +1,171 @@
+// Paints a drawing: the still page, the marks with their numbers, and what was cut off. The same for the screen and for
+// the picture that is sent, so that a person sees exactly what goes.
+
+import { areaBetween, type Mark, type Point } from "./drawing.ts";
+import type { Area } from "./page-parts.ts";
+
+/** Told from Roam's own colours, light and dark, by its hue and its white edge. */
+const INK = "#e6007a";
+const EDGE = "#ffffff";
+
+/** Paints `page`, `width` wide on the page's own scale, with `marks` on it. */
+export function paint(
+	pen: CanvasRenderingContext2D,
+	{
+		page,
+		width,
+		marks,
+	}: { readonly page: CanvasImageSource; readonly width: number; readonly marks: readonly Mark[] },
+): void {
+	const { canvas } = pen;
+	pen.setTransform(1, 0, 0, 1, 0, 0);
+	pen.drawImage(page, 0, 0, canvas.width, canvas.height);
+	const scale = canvas.width / width;
+	pen.setTransform(scale, 0, 0, scale, 0, 0);
+	pen.lineCap = "round";
+	pen.lineJoin = "round";
+	for (const [index, mark] of marks.entries()) {
+		if (mark.kind === "words") paintWords(pen, mark.text.trim() === "" ? "…" : mark.text, mark.at, width);
+		else stroke(pen, linesOf(mark));
+		paintNumber(pen, mark, index + 1);
+	}
+}
+
+/** Dims all but `kept`. */
+export function paintCut(pen: CanvasRenderingContext2D, kept: Area): void {
+	const all = new Path2D();
+	all.rect(0, 0, pen.canvas.width, pen.canvas.height);
+	all.rect(kept.left, kept.top, kept.width, kept.height);
+	pen.fillStyle = "rgb(0 0 0 / 55%)";
+	pen.fill(all, "evenodd");
+}
+
+/** The picture that is sent: `page`, `width` wide on its own scale, with `marks` on it, cut to `kept`. */
+export async function drawnPicture(
+	page: HTMLImageElement,
+	{ width, marks, kept }: { readonly width: number; readonly marks: readonly Mark[]; readonly kept: Area | null },
+): Promise<Blob> {
+	const scale = page.naturalWidth / width;
+	const whole = canvasOf(page.naturalWidth, page.naturalHeight);
+	paint(whole, { page, width, marks });
+	if (kept === null) return pngOf(whole.canvas);
+	const cut = canvasOf(Math.ceil(kept.width * scale), Math.ceil(kept.height * scale));
+	cut.drawImage(whole.canvas, -kept.left * scale, -kept.top * scale);
+	return pngOf(cut.canvas);
+}
+
+function canvasOf(width: number, height: number): CanvasRenderingContext2D {
+	const canvas = Object.assign(document.createElement("canvas"), { width, height });
+	const pen = canvas.getContext("2d");
+	if (pen === null) throw new Error("This browser gave no canvas to draw on.");
+	return pen;
+}
+
+async function pngOf(canvas: HTMLCanvasElement): Promise<Blob> {
+	const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+	if (png === null) throw new Error("This browser made no picture of the drawing.");
+	return png;
+}
+
+/** Strokes `path` with a white edge, so that it shows on any page. */
+function stroke(pen: CanvasRenderingContext2D, path: Path2D): void {
+	pen.strokeStyle = EDGE;
+	pen.lineWidth = 6;
+	pen.stroke(path);
+	pen.strokeStyle = INK;
+	pen.lineWidth = 3;
+	pen.stroke(path);
+}
+
+/** The lines of `mark`. */
+function linesOf(mark: Exclude<Mark, { readonly kind: "words" }>): Path2D {
+	const path = new Path2D();
+	switch (mark.kind) {
+		case "box": {
+			const { left, top, width, height } = areaBetween(mark.from, mark.to);
+			path.rect(left, top, width, height);
+			return path;
+		}
+		case "arrow": {
+			const { from, to } = mark;
+			const turn = Math.atan2(to.y - from.y, to.x - from.x);
+			const barb = Math.min(16, Math.hypot(to.x - from.x, to.y - from.y));
+			path.moveTo(from.x, from.y);
+			path.lineTo(to.x, to.y);
+			for (const side of [-1, 1]) {
+				path.moveTo(to.x, to.y);
+				path.lineTo(to.x - barb * Math.cos(turn + side * 0.5), to.y - barb * Math.sin(turn + side * 0.5));
+			}
+			return path;
+		}
+		case "line":
+			for (const { x, y } of mark.points) path.lineTo(x, y);
+			return path;
+	}
+}
+
+const LINE_HEIGHT = 20;
+const WIDEST_WORDS = 280;
+
+/** `text` in a box whose top left corner is at `at`, or further left where the page ends, broken into lines. */
+function paintWords(pen: CanvasRenderingContext2D, text: string, at: Point, pageWidth: number): void {
+	pen.font = `600 15px ${getComputedStyle(document.body).fontFamily}`;
+	const lines = text.split("\n").flatMap((written) => {
+		const broken = [""];
+		for (const word of written.split(" ")) {
+			const longer = `${broken.at(-1)} ${word}`.trim();
+			if (pen.measureText(longer).width <= WIDEST_WORDS) broken[broken.length - 1] = longer;
+			else broken.push(word);
+		}
+		return broken;
+	});
+	const width = Math.max(...lines.map((line) => pen.measureText(line).width)) + 16;
+	const left = Math.max(0, Math.min(at.x, pageWidth - width - 2));
+	const box = new Path2D();
+	box.roundRect(left, at.y, width, lines.length * LINE_HEIGHT + 10, 4);
+	pen.strokeStyle = EDGE;
+	pen.lineWidth = 3;
+	pen.stroke(box);
+	pen.fillStyle = INK;
+	pen.fill(box);
+	pen.fillStyle = EDGE;
+	pen.textAlign = "left";
+	pen.textBaseline = "middle";
+	for (const [index, line] of lines.entries()) pen.fillText(line, left + 8, at.y + 5 + (index + 0.5) * LINE_HEIGHT);
+}
+
+const NUMBER_SIZE = 10;
+
+/** Its number, at the corner a mark starts from, kept on the page. */
+function paintNumber(pen: CanvasRenderingContext2D, mark: Mark, number: number): void {
+	const start = startOf(mark);
+	const x = Math.max(NUMBER_SIZE + 2, start.x);
+	const y = Math.max(NUMBER_SIZE + 2, start.y);
+	const dot = new Path2D();
+	dot.arc(x, y, NUMBER_SIZE, 0, 2 * Math.PI);
+	pen.fillStyle = EDGE;
+	pen.fill(dot);
+	pen.strokeStyle = INK;
+	pen.lineWidth = 2;
+	pen.stroke(dot);
+	pen.font = "700 12px sans-serif";
+	pen.fillStyle = INK;
+	pen.textAlign = "center";
+	pen.textBaseline = "middle";
+	pen.fillText(String(number), x, y + 0.5);
+}
+
+function startOf(mark: Mark): Point {
+	switch (mark.kind) {
+		case "box": {
+			const { left, top } = areaBetween(mark.from, mark.to);
+			return { x: left, y: top };
+		}
+		case "arrow":
+			return mark.from;
+		case "line":
+			return mark.points[0] ?? { x: 0, y: 0 };
+		case "words":
+			return { x: mark.at.x - 4, y: mark.at.y - 4 };
+	}
+}

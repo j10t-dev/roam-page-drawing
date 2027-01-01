@@ -1,0 +1,134 @@
+// A drawing made and sent in a real session, on a still page of two colours.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
+import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { waitFor } from "@testing-library/dom";
+import { type ReactNode, useState } from "react";
+import { DrawLayer } from "../draw-layer.tsx";
+import type { Drawing, StillPage } from "../drawing.ts";
+
+const LONG = { timeout: 30_000 };
+
+/** A page 400 × 200, green on its left half and blue on its right, with one part: its left half. */
+function stillPage(): StillPage {
+	const canvas = Object.assign(document.createElement("canvas"), { width: 400, height: 200 });
+	const pen = canvas.getContext("2d");
+	assert.ok(pen);
+	pen.fillStyle = "rgb(0 128 0)";
+	pen.fillRect(0, 0, 200, 200);
+	pen.fillStyle = "rgb(0 0 255)";
+	pen.fillRect(200, 0, 200, 200);
+	const parts = [
+		{ name: 'sidebar "Places"', mark: "", area: { left: 0, top: 0, width: 200, height: 200 }, within: null },
+	];
+	return { address: "/w/pi", width: 400, height: 200, picture: canvas.toDataURL(), parts };
+}
+
+describe("a drawing on a still page", () => {
+	type Opened = ComponentPage & { readonly sent: string[]; readonly drag: (from: Spot, to: Spot) => Promise<void> };
+	type Spot = readonly [number, number];
+
+	/** The owner's page with an empty drawing open, to go to a session named "Plans". */
+	const open = async (): Promise<Opened> => {
+		const page = await componentPage({ as: "owner" });
+		const session = await page.things.makeWorkspace({
+			workspace: page.team,
+			kind: SessionWorkspace.name,
+			name: "Plans",
+			input: { model: null, location: null },
+			by: { kind: "person", person: page.person },
+		});
+		const sent: string[] = [];
+		page.render(<Layer onSent={(name) => sent.push(name)} session={sessionOf(session)} still={stillPage()} />);
+		const canvas = await page.screen.findByRole("img", { name: /held still/ });
+		const at = ([x, y]: Spot): { x: number; y: number } => {
+			const { left, top, width, height } = canvas.getBoundingClientRect();
+			return { x: left + (x / 400) * width, y: top + (y / 200) * height };
+		};
+		const drag = async (from: Spot, to: Spot): Promise<void> => {
+			await page.user.mouse.move(at(from));
+			await page.user.mouse.down();
+			await page.user.mouse.move(at(to));
+			await page.user.mouse.up();
+		};
+		return { ...page, sent, drag };
+	};
+	const press = async (page: ComponentPage, name: string): Promise<void> =>
+		page.user.click(await page.screen.findByRole("button", { name }, LONG));
+	const canSend = (page: ComponentPage): Promise<void> =>
+		waitFor(
+			() => assert.equal((page.screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled, false),
+			LONG,
+		);
+
+	it("GIVEN a box, words and a message WHEN a send fails and is tried again THEN both go under one id, with the picture, and the drawing was kept", async () => {
+		const page = await open();
+		await page.drag([20, 20], [150, 60]);
+		await press(page, "Words");
+		await page.drag([30, 100], [30, 100]);
+		await page.user.type(await page.screen.findByLabelText("Words on the picture"), "here");
+		await press(page, "Keep");
+		await page.user.type(page.screen.getByLabelText("Your message"), "A bar.");
+		await canSend(page);
+
+		const first = page.calls.hold(AgentConversation, "submit");
+		await press(page, "Send");
+		const [refused] = (await first.made).args as [Sent];
+		first.refuse(new Error("the line dropped"));
+		await page.screen.findByText(/the line dropped/, {}, LONG);
+		const second = page.calls.hold(AgentConversation, "submit");
+		await press(page, "Send");
+		const [taken] = (await second.made).args as [Sent];
+		second.release();
+
+		await waitFor(() => assert.deepEqual(page.sent, ["Plans"]), LONG);
+		assert.equal(taken.requestId, refused.requestId);
+		assert.match(taken.parts[0], /^A bar\.\n\n/);
+		assert.match(taken.parts[0], /\n1\. A box, X 20 to 150, Y 20 to 60\.\n {3}Inside: sidebar "Places"\./);
+		assert.match(taken.parts[0], /\n2\. The words "here", at X 30, Y 100\./);
+		assert.deepEqual([taken.parts[1].type, taken.parts[1].label], ["pi.files.file", "drawing on the page.png"]);
+	});
+
+	it("GIVEN a press that hardly moves and a box WHEN the box is taken back THEN no mark is left", async () => {
+		const page = await open();
+		await page.drag([20, 20], [20, 20]);
+		assert.equal(page.screen.queryByRole("list", { name: "Your marks" }), null);
+
+		await page.drag([20, 20], [150, 60]);
+		await press(page, "Take back 1");
+
+		await waitFor(() => assert.equal(page.screen.queryByRole("list", { name: "Your marks" }), null));
+	});
+});
+
+type Sent = { readonly requestId: string; readonly parts: [string, { readonly type: string; readonly label: string }] };
+
+function Layer({
+	still,
+	session,
+	onSent,
+}: {
+	readonly still: StillPage;
+	readonly session: SessionId;
+	readonly onSent: (session: string) => void;
+}): ReactNode {
+	const [drawing, setDrawing] = useState<Drawing>({
+		requestId: "first",
+		marks: [],
+		kept: null,
+		sentence: "",
+		session,
+	});
+	return (
+		<DrawLayer
+			drawing={drawing}
+			onChange={(change) => setDrawing((now) => ({ ...now, ...change }))}
+			onClose={() => {}}
+			onSent={onSent}
+			onThrowAway={() => {}}
+			still={still}
+		/>
+	);
+}
