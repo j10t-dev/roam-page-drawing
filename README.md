@@ -29,9 +29,9 @@ Your message in the chat lists your notes by their numbers, with "0 of 3 done" a
 
 ## On a photo
 
-A message with a photo in it has **Draw on the photo** below it. Drag around what you mean, point an arrow at it or put words on it, and press **Use in message**. The marked photo then stands in the message in place of the plain one, as a file of its own. The plain file stays as it was.
+A photo in the message you are writing shows small beside **Send**, with **Draw**. Press it and the photo opens large. Go around what you mean, point an arrow at it or put words on it; on a phone one finger draws and two zoom. **Use in message** puts the marked photo in the message in place of the plain one, as a file of its own. The plain file stays as it was.
 
-![A photo of a printed part held open, with a pink circle around a crack and the words "splits here"](docs/photo.png)
+![A phone: a message with a small photo and Draw beside Send, and the photo opened with a pink circle around a crack and the words "splits here"](docs/photo.png)
 
 ## What the agent gets
 
@@ -65,7 +65,7 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 - The picture can differ from the page by a pixel here and there. Animations stand still at their end.
 - A session that works on no machine can't take a picture.
 - In a new chat you can draw on a photo once the first message is sent: before that, Roam has not put the photo on a machine yet.
-- On a photo, closing without **Use in message** drops what you drew. Photos are JPEG, PNG and WebP files; the marked one is a JPEG.
+- On a photo, closing without **Use in message** drops what you drew. Photos are JPEG, PNG and WebP files; the marked one is a JPEG of at most 4096 pixels.
 - The list of sessions holds the first page of them, by when they were last used.
 - A tick is the agent's word. It is told to check first, but nothing checks for it.
 - Messages sent before version 0.6 have no list.

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0]
+
+### Changed
+
+- A photo in the message shows small beside **Send**, with **Draw** on it, instead of a line below the message box.
+- Drawing on a photo is made for a finger too: two fingers zoom, **Undo** takes one step back, and the buttons are as large as a thumb needs. Words are a tool of their own.
+
+### Added
+
+- `j10t-page-drawing/photo-pad`, the drawing on a photo without anything of Roam, for the page a phone opens.
+
 ## [0.7.0]
 
 ### Added

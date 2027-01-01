@@ -2,6 +2,7 @@
 
 import { arr, int, lit, nullable, num, obj, SessionId, type Static, str, union } from "@earendil-works/pi-roam/v1";
 import type { SentNotes } from "./contract.ts";
+import { areaBetween, areaOf, LARGE, noteSpot, WORDS_ROOM } from "./marks.ts";
 import { isContainer, isControl, overlap } from "./page-parts.ts";
 import { Area, type Part, Parts } from "./part.ts";
 
@@ -55,9 +56,6 @@ export const Drawing = obj({
 });
 export type Drawing = Static<typeof Drawing>;
 
-/** How high a thing is before its number and its note go by the click, and its free room is more than the thing. */
-const LARGE = 120;
-
 /**
  * The thing on the page a click at `at` means: the smallest one there, or the button or link around that. In the free
  * room of something large, it is the spot alone.
@@ -74,80 +72,10 @@ export function clickedThing(at: Point, parts: readonly Part[]): Extract<Mark, {
 	return { kind: "thing", at, area: isSpot ? spot : thing.area, name, text: "" };
 }
 
-/** What a person draws by dragging. */
-export type Drawn = Exclude<Mark, { readonly kind: "thing" }>;
-
-/** The mark a press of `kind` at `at` starts. */
-export function startedMark(kind: Drawn["kind"], at: Point): Drawn {
-	switch (kind) {
-		case "box":
-		case "arrow":
-			return { kind, from: at, to: at, text: "" };
-		case "line":
-			return { kind, points: [at], text: "" };
-		case "words":
-			return { kind, at, text: "" };
-	}
-}
-
-/** `mark` once the pointer has moved on to `to`. Words go along with it. */
-export function drawnTo(mark: Drawn, to: Point): Drawn {
-	switch (mark.kind) {
-		case "box":
-		case "arrow":
-			return { ...mark, to };
-		case "line":
-			return { ...mark, points: [...mark.points, to] };
-		case "words":
-			return { ...mark, at: to };
-	}
-}
-
-/** Whether nothing would be left of `mark`: words without a word. */
-export function isBlank(mark: Mark): boolean {
-	return mark.kind === "words" && mark.text.trim() === "";
-}
-
-/** The rectangle with the corners `one` and `other`. */
-export function areaBetween(one: Point, other: Point): Area {
-	return {
-		left: Math.min(one.x, other.x),
-		top: Math.min(one.y, other.y),
-		width: Math.abs(one.x - other.x),
-		height: Math.abs(one.y - other.y),
-	};
-}
-
-/** The rectangle `mark` takes up. Words count as the spot they start at. */
-export function areaOf(mark: Mark): Area {
-	switch (mark.kind) {
-		case "thing":
-			return mark.area;
-		case "box":
-		case "arrow":
-			return areaBetween(mark.from, mark.to);
-		case "line": {
-			const xs = mark.points.map(({ x }) => x);
-			const ys = mark.points.map(({ y }) => y);
-			return areaBetween({ x: Math.min(...xs), y: Math.min(...ys) }, { x: Math.max(...xs), y: Math.max(...ys) });
-		}
-		case "words":
-			return areaBetween(mark.at, mark.at);
-	}
-}
-
-/** Where the number and the note of `mark` go: by all of it, or by the click where the thing is large. */
-export function anchorOf(mark: Mark): Area {
-	return mark.kind === "thing" && mark.area.height > LARGE ? areaBetween(mark.at, mark.at) : areaOf(mark);
-}
-
 /** How much of the page is shown around the marks, so that an agent sees where they are. */
 const ROOM = 160;
 /** What a mark's line, and the number beside it, take up around it. */
 const LINE_ROOM = 12;
-/** The room the words drawn on the picture have at most, and that of one of their lines. */
-export const WORDS_ROOM = { width: 296, line: 20 };
-
 /** The part of `page` the picture shows. No mark is ever left out of it. */
 export function sentArea(
 	{ marks, shows }: Pick<Drawing, "marks" | "shows">,
@@ -170,15 +98,6 @@ export function sentArea(
 	const right = Math.max(...areas.map((area) => area.left + area.width));
 	const bottom = Math.max(...areas.map((area) => area.top + area.height));
 	return overlap(all, { left, top, width: right - left, height: bottom - top });
-}
-
-/** Where the note on `mark` starts on the page: under it, inside where the page ends below it, or beside an arrow's end. */
-export function noteSpot(mark: Mark, page: Pick<StillPage, "height">): Point {
-	if (mark.kind === "words") return mark.at;
-	if (mark.kind === "arrow") return { x: mark.from.x + 16, y: Math.max(0, mark.from.y - 15) };
-	const { left, top, height } = anchorOf(mark);
-	const under = top + height + 8;
-	return under + 2 * WORDS_ROOM.line <= page.height ? { x: left, y: under } : { x: left + 14, y: top + 14 };
 }
 
 /** The most room the note on `mark` can take: how wide letters are is only known where they are painted. */

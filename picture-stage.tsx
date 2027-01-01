@@ -1,5 +1,4 @@
-// A picture to draw on: the marks on it, each with a note written right at it, and the list of them. A page held still
-// and a photo in a message are both drawn on with it.
+// The page held still, to draw on: the marks on it, each with a note written right at it, and the list of them.
 
 import { Button, IconButton, TextArea } from "@earendil-works/elanor-react";
 import { CloseSmallIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
@@ -14,21 +13,8 @@ import {
 	useState,
 } from "react";
 import styles from "./draw-layer.module.css";
-import {
-	anchorOf,
-	areaBetween,
-	clickedThing,
-	type Drawn,
-	drawnTo,
-	isBlank,
-	type Mark,
-	MOST_MARKS,
-	noteSpot,
-	type Point,
-	type StillPage,
-	shortPlace,
-	startedMark,
-} from "./drawing.ts";
+import { clickedThing, type Mark, MOST_MARKS, type Point, type StillPage, shortPlace } from "./drawing.ts";
+import { anchorOf, areaBetween, type Drawn, drawnTo, isBlank, noteSpot, startedMark } from "./marks.ts";
 import { messages } from "./messages.ts";
 import { paint, paintPointedAt, paintUnsent } from "./paint.ts";
 import type { Area } from "./part.ts";
@@ -67,11 +53,11 @@ export function PictureStage({
 	readonly marks: readonly Mark[];
 	readonly writing: number | undefined;
 	readonly tool: Tool;
-	readonly sent?: Area;
+	readonly sent: Area;
 	readonly disabled: boolean;
 	readonly onMarks: (marks: Mark[]) => void;
 	readonly onWriting: (index: number | undefined) => void;
-	readonly onPart?: (area: Area) => void;
+	readonly onPart: (area: Area) => void;
 }): ReactNode {
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [stroke, setStroke] = useState<Stroke>();
@@ -90,7 +76,7 @@ export function PictureStage({
 		});
 		// While a mark is drawn, nothing is dimmed under it.
 		if (stroke?.kind === "part") paintUnsent(pen, { sent: areaBetween(stroke.from, stroke.to), page: ground });
-		else if (stroke === undefined && sent !== undefined) paintUnsent(pen, { sent, page: ground });
+		else if (stroke === undefined) paintUnsent(pen, { sent, page: ground });
 		if (stroke === undefined && writing === undefined && tool === "box" && pointedAt !== undefined)
 			paintPointedAt(pen, { ...pointedAt, page: ground });
 	});
@@ -132,7 +118,7 @@ export function PictureStage({
 		if (ended.kind === "part") {
 			const area = areaBetween(ended.from, ended.to);
 			if (area.width < 4 || area.height < 4) return;
-			onPart?.(area);
+			onPart(area);
 			return;
 		}
 		// A finger rolls more than a mouse slips.
@@ -202,14 +188,12 @@ export function MarkList({
 	marks,
 	ground,
 	disabled,
-	nameOf,
 	onMarks,
 	onWriting,
 }: {
 	readonly marks: readonly Mark[];
 	readonly ground: Ground;
 	readonly disabled: boolean;
-	readonly nameOf: (kind: Mark["kind"]) => string;
 	readonly onMarks: (marks: Mark[]) => void;
 	readonly onWriting: (index: number | undefined) => void;
 }): ReactNode {
@@ -226,7 +210,7 @@ export function MarkList({
 						title={t("writeOn", index + 1)}
 						type="button"
 					>
-						{t("mark", index + 1, nameOf(mark.kind), mark.text.trim() || shortPlace(mark, ground.parts))}
+						{t("mark", index + 1, t(mark.kind), mark.text.trim() || shortPlace(mark, ground.parts))}
 					</button>
 					<IconButton
 						aria-label={t("takeBack", index + 1)}

@@ -1,84 +1,70 @@
 // A photo over the whole window, to circle something on it, point at it or write on it.
 
-import { Button, IconButton, SegmentedControl } from "@earendil-works/elanor-react";
-import type { Context, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { Files } from "@earendil-works/pi-roam/v1/files";
+import { Button, IconButton, Input, SegmentedControl } from "@earendil-works/elanor-react";
 import type { MentionPart } from "@earendil-works/pi-roam/v1/mentions";
-import {
-	CloseIcon,
-	ErrorLine,
-	type PlainAccess,
-	useAction,
-	useHeld,
-	useMessages,
-} from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { attachPicture } from "./attach-picture.ts";
+import { CloseIcon, ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { type ReactNode, type SyntheticEvent, useEffect, useRef, useState } from "react";
+import { type AttachTo, attachPicture } from "./attach-picture.ts";
 import styles from "./draw-layer.module.css";
-import { isBlank, type Mark } from "./drawing.ts";
-import type { FileOnMachine } from "./file-mention.ts";
 import { messages } from "./messages.ts";
-import { drawnPicture, fileOf } from "./paint.ts";
-import { type Ground, MarkList, PictureStage } from "./picture-stage.tsx";
+import { markedName, PAD_TOOLS, type PadTool, type PhotoPad, photoPad } from "./photo-pad.ts";
 
-const TOOLS = ["line", "arrow", "words"] as const;
-/** How long a photo's longer side counts as, so that a mark is as thick on a large photo as on a small one. */
-const LONGER_SIDE = 1000;
+/** What a tool is called on a photo: a line by hand is what goes around something. */
+const TOOL_NAMES = { line: "circle", arrow: "arrow", words: "words" } as const;
 
-/** The photo `file`, called `name`. `onUse` gets the marked one, attached in `workspace` as a file of its own. */
+/** `photo`, called `name`. `onUse` gets the marked one, attached by `to` as a file of its own. */
 export function PhotoLayer({
-	workspace,
-	file,
+	photo,
 	name,
+	to,
 	onUse,
 	onClose,
 }: {
-	readonly workspace: WorkspaceId;
-	readonly file: FileOnMachine;
+	readonly photo: HTMLImageElement;
 	readonly name: string;
+	readonly to: AttachTo;
 	readonly onUse: (marked: MentionPart) => void;
 	readonly onClose: () => void;
 }): ReactNode {
 	const { t } = useMessages(messages);
 	const dialog = useRef<HTMLDialogElement>(null);
-	const hold = useHeld(Files, { workspace, machine: file.machine }, []);
-	const files = hold.kind === "ready" ? hold.held.plain : undefined;
-	const [photo, setPhoto] = useState<HTMLImageElement>();
-	const [tool, setTool] = useState<(typeof TOOLS)[number]>("line");
-	const [drawn, setDrawn] = useState<readonly Mark[]>([]);
-	const [writing, setWriting] = useState<number>();
-	const loading = useAction();
+	const canvas = useRef<HTMLCanvasElement>(null);
+	const [pad, setPad] = useState<PhotoPad>();
+	const [tool, setTool] = useState<PadTool>("line");
+	const [count, setCount] = useState(0);
+	const [words, setWords] = useState<string>();
 	const using = useAction();
-	const marks = drawn.filter((mark, index) => index === writing || !isBlank(mark));
-	const finished = drawn.filter((mark) => !isBlank(mark));
-	const ground = groundOf(photo);
 
-	useEffect(() => dialog.current?.showModal(), []);
-	const { overlap } = loading;
-	const gone = t("photoGone");
 	useEffect(() => {
-		if (files === undefined) return;
-		void overlap((context) => photoAt(file.path, { files, gone }, context)).then(
-			(loaded) => loaded.kind === "done" && setPhoto(loaded.value),
-		);
-	}, [files, file.path, gone, overlap]);
+		dialog.current?.showModal();
+		if (canvas.current === null) return;
+		const made = photoPad(canvas.current, photo, {
+			marks: [],
+			onChange: (marks) => setCount(marks.length),
+			onWords: () => setWords((written) => written ?? ""),
+		});
+		setPad(made);
+		return made.close;
+	}, [photo]);
 
+	const choose = (next: PadTool): void => {
+		setTool(next);
+		setWords(undefined);
+		pad?.use(next);
+	};
+	const write = (text: string): void => {
+		pad?.write(text);
+		setWords(undefined);
+	};
 	const use = async (): Promise<void> => {
-		if (files === undefined || photo === undefined) return;
-		const sent = { left: 0, top: 0, width: ground.width, height: ground.height };
+		if (pad === undefined) return;
+		// What stands in the field counts, also without a press on its button.
+		if (words !== undefined) write(words);
 		const attached = await using.run(async (context) =>
-			attachPicture(
-				await fileOf(drawnPicture(photo, { width: ground.width, marks: finished, sent }), "image/jpeg"),
-				{ files, machine: file.machine, name: markedName(name), failed: t("markedNotAttached") },
-				context,
-			),
+			attachPicture(await pad.marked(), { ...to, name: markedName(name), failed: t("markedNotAttached") }, context),
 		);
 		if (attached.kind === "done") onUse(attached.value);
 	};
-	// A line by hand is what goes around something on a photo.
-	const kindName = (kind: Mark["kind"]): string => t(kind === "line" ? "circle" : kind);
-	const refused = hold.kind === "failed" ? hold.error : hold.kind === "unavailable" ? (hold.why ?? gone) : undefined;
-	const error = refused ?? loading.error ?? using.error;
 	return (
 		<dialog
 			aria-label={t("drawOnPhoto")}
@@ -86,65 +72,64 @@ export function PhotoLayer({
 			data-photo-drawing=""
 			onCancel={(event) => {
 				event.preventDefault();
-				if (writing !== undefined) setWriting(undefined);
+				if (words !== undefined) write("");
 				else if (!using.pending) onClose();
 			}}
+			// It stands in the message box as React sees it, which would take a press or a key here for one of its own.
+			onKeyDown={stop}
+			onMouseDown={stop}
+			onPointerDown={stop}
 			ref={dialog}
 		>
-			<PictureStage
-				disabled={using.pending || photo === undefined}
-				ground={ground}
-				label={t("photo")}
-				marks={marks}
-				onMarks={setDrawn}
-				onWriting={setWriting}
-				picture={photo}
-				tool={tool}
-				writing={writing}
-			/>
+			<canvas aria-label={t("photo")} className={styles.photo} inert={using.pending} ref={canvas} role="img" />
 			<div className={styles.panel}>
-				{marks.length === 0 ? (
-					<span className={styles.marks}>
-						{photo !== undefined ? t("photoHint") : error === undefined ? t("loadingPhoto") : null}
-					</span>
+				<ErrorLine text={using.error} />
+				{words === undefined ? (
+					<div className={`${styles.row} ${styles.tools}`}>
+						<SegmentedControl.Root
+							aria-label={t("tools")}
+							disabled={using.pending}
+							onValueChange={([next]) => choose(PAD_TOOLS.find((known) => known === next) ?? tool)}
+							value={[tool]}
+						>
+							{PAD_TOOLS.map((each) => (
+								<SegmentedControl.Item key={each} value={each}>
+									{t(TOOL_NAMES[each])}
+								</SegmentedControl.Item>
+							))}
+						</SegmentedControl.Root>
+						<Button
+							data-photo-drawing-back=""
+							disabled={count === 0 || using.pending}
+							hierarchy="secondary"
+							onClick={() => pad?.stepBack()}
+						>
+							{t("stepBack")}
+						</Button>
+					</div>
 				) : (
-					<MarkList
-						disabled={using.pending}
-						ground={ground}
-						marks={marks}
-						nameOf={kindName}
-						onMarks={setDrawn}
-						onWriting={setWriting}
-					/>
+					<div className={styles.row}>
+						<Input
+							aria-label={t("photoWords")}
+							// Opened by a tap on the photo, to write there.
+							autoFocus
+							className={styles.text}
+							maxLength={200}
+							onKeyDown={(event) => {
+								if (event.key === "Enter" && !event.nativeEvent.isComposing) write(words);
+							}}
+							onValueChange={setWords}
+							placeholder={t("photoWords")}
+							value={words}
+						/>
+						<Button hierarchy="secondary" onClick={() => write(words)}>
+							{t("putThere")}
+						</Button>
+					</div>
 				)}
 				<div className={styles.row}>
-					<SegmentedControl.Root
-						aria-label={t("tools")}
-						density="compact"
-						disabled={using.pending}
-						onValueChange={([next]) => setTool(TOOLS.find((known) => known === next) ?? tool)}
-						value={[tool]}
-					>
-						{TOOLS.map((each) => (
-							<SegmentedControl.Item key={each} value={each}>
-								{kindName(each)}
-							</SegmentedControl.Item>
-						))}
-					</SegmentedControl.Root>
-					<span className={styles.gap} />
-					<ErrorLine text={error} />
-					<Button
-						data-photo-drawing-use=""
-						density="compact"
-						disabled={photo === undefined || finished.length === 0}
-						onClick={use}
-						pending={using.pending}
-					>
-						{t("useMarked")}
-					</Button>
 					<IconButton
 						aria-label={t("closePhoto")}
-						density="compact"
 						disabled={using.pending}
 						hierarchy="tertiary"
 						onClick={onClose}
@@ -152,42 +137,21 @@ export function PhotoLayer({
 					>
 						<CloseIcon />
 					</IconButton>
+					<span className={styles.hint}>{count === 0 ? t("photoHint") : null}</span>
+					<Button
+						data-photo-drawing-use=""
+						disabled={count === 0 && !words?.trim()}
+						onClick={use}
+						pending={using.pending}
+					>
+						{t("useMarked")}
+					</Button>
 				</div>
 			</div>
 		</dialog>
 	);
 }
 
-/** `photo` on a scale of its own; before it is there, room for one. */
-function groundOf(photo: HTMLImageElement | undefined): Ground {
-	const { naturalWidth, naturalHeight } = photo ?? { naturalWidth: 4, naturalHeight: 3 };
-	const scale = LONGER_SIDE / Math.max(naturalWidth, naturalHeight);
-	return { width: naturalWidth * scale, height: naturalHeight * scale, parts: [] };
-}
-
-/** The photo at `path`, ready to be drawn; else an error saying `gone`. */
-async function photoAt(
-	path: string,
-	{ files, gone }: { readonly files: PlainAccess<typeof Files>; readonly gone: string },
-	context: Context,
-): Promise<HTMLImageElement> {
-	const { url } = await files.download({ path }, context);
-	const answer = await fetch(url, { signal: context.abortSignal ?? null });
-	if (!answer.ok) throw new Error(gone);
-	const address = URL.createObjectURL(await answer.blob());
-	const photo = new Image();
-	photo.src = address;
-	try {
-		await photo.decode();
-	} catch {
-		throw new Error(gone);
-	} finally {
-		URL.revokeObjectURL(address);
-	}
-	return photo;
-}
-
-/** `bed.png` as `bed (marked).jpg`, also when it was marked before. */
-function markedName(name: string): string {
-	return `${name.replace(/(?: \(marked\))?\.[^.]*$/, "")} (marked).jpg`;
+function stop(event: SyntheticEvent): void {
+	event.stopPropagation();
 }

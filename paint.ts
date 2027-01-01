@@ -1,7 +1,8 @@
 // Paints a drawing: the still page, the marks with their numbers, and what was cut off. The same for the screen and for
 // the picture that is sent, so that a person sees exactly what goes.
 
-import { anchorOf, areaBetween, type Mark, noteSpot, type Point, WORDS_ROOM } from "./drawing.ts";
+import type { Mark, Point } from "./drawing.ts";
+import { anchorOf, areaBetween, noteSpot, WORDS_ROOM } from "./marks.ts";
 import type { Area } from "./part.ts";
 
 /** Told from Roam's own colours, light and dark, by its hue and its white edge. */
@@ -19,20 +20,26 @@ export function paint(
 ): void {
 	const { canvas } = pen;
 	pen.setTransform(1, 0, 0, 1, 0, 0);
-	// What shines through a photo is white, and nothing painted before stays there.
-	pen.fillStyle = EDGE;
-	pen.fillRect(0, 0, canvas.width, canvas.height);
 	pen.drawImage(page, 0, 0, canvas.width, canvas.height);
 	const scale = canvas.width / width;
 	pen.setTransform(scale, 0, 0, scale, 0, 0);
-	pen.lineCap = "round";
-	pen.lineJoin = "round";
 	for (const [index, mark] of marks.entries()) {
-		if (mark.kind !== "words") stroke(pen, linesOf(mark));
-		const note = mark.text.trim() === "" && mark.kind === "words" ? "…" : mark.text.trim();
-		if (note !== "") paintWords(pen, note, noteSpot(mark, { height: canvas.height / scale }), width);
+		paintMark(pen, mark, { width, height: canvas.height / scale });
 		paintNumber(pen, mark, index + 1);
 	}
+}
+
+/** Paints `mark` and its words on `page`, on the page's own scale. */
+export function paintMark(
+	pen: CanvasRenderingContext2D,
+	mark: Mark,
+	page: { readonly width: number; readonly height: number },
+): void {
+	pen.lineCap = "round";
+	pen.lineJoin = "round";
+	if (mark.kind !== "words") stroke(pen, linesOf(mark));
+	const note = mark.text.trim() === "" && mark.kind === "words" ? "…" : mark.text.trim();
+	if (note !== "") paintWords(pen, note, noteSpot(mark, page), page.width);
 }
 
 /** Dims all of `page` but `sent`, and rules it off. After `paint`, so on the page's own scale. */
@@ -80,7 +87,7 @@ export function drawnPicture(
 	return cut.canvas;
 }
 
-function canvasOf(width: number, height: number): CanvasRenderingContext2D {
+export function canvasOf(width: number, height: number): CanvasRenderingContext2D {
 	const canvas = Object.assign(document.createElement("canvas"), { width, height });
 	const pen = canvas.getContext("2d");
 	if (pen === null) throw new Error("This browser gave no canvas to draw on.");

@@ -27,5 +27,5 @@ export default defineFacet((_host, self) => {
 		hiddenLine: messages.message("toolsHidden"),
 		labels: { done: { label: messages.message("toolDone") } },
 	});
-	composerPart(self, { slot: "below", part: drawingPlugin.id("photos"), component: PhotosInMessage });
+	composerPart(self, { slot: "controls", part: drawingPlugin.id("photos"), component: PhotosInMessage });
 });

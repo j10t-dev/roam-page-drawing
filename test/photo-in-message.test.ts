@@ -10,7 +10,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { DESKTOP, type OpenedPage, openPage, owner } from "@earendil-works/pi-roam/v1/testing";
+import { DESKTOP, type OpenedPage, openPage, owner, PHONE } from "@earendil-works/pi-roam/v1/testing";
 
 const FIELD = "[data-composer-field]";
 const DRAW = "[data-photo-drawing-button]";
@@ -54,19 +54,13 @@ it("GIVEN a photo in a message WHEN something on it is circled and used THEN the
 
 	await browser.click(DRAW);
 	await browser.settled(PHOTO);
-	await browser.wait(`document.querySelector("${PHOTO}").width === 800`);
+	assert.equal(await browser.evaluate(`document.querySelector("${USE}").disabled`), true);
+	const { x, y } = await browser.box(PHOTO);
+	await browser.drag(PHOTO, x + 400, y + 100);
 	await browser.click("[data-photo-drawing] [role=group] button:nth-child(3)");
 	await browser.click(PHOTO);
-	await browser.wait(`document.querySelector("[data-photo-drawing] textarea") !== null`);
-	assert.equal(await browser.evaluate(`document.querySelector("${USE}").disabled`), true, "words without a word");
-	await browser.escape();
-	await browser.click("[data-photo-drawing] [role=group] button:nth-child(1)");
-	const { x, y } = await browser.box(PHOTO);
-	await browser.drag(PHOTO, x + 200, y + 100);
-	assert.equal(await browser.evaluate(`document.querySelector("${USE}").disabled`), false);
-	await browser.type("[data-photo-drawing] textarea", "this corner");
-	await browser.enter();
-	if (process.env.PI_ROAM_SHOTS !== undefined) await browser.screenshot(join(process.env.PI_ROAM_SHOTS, "photo.png"));
+	// Without "Put there": what is written counts all the same.
+	await browser.type("[data-photo-drawing] input", "this corner");
 	await browser.click(USE);
 	await browser.wait(`document.querySelector("[data-photo-drawing]") === null`);
 
@@ -79,6 +73,72 @@ it("GIVEN a photo in a message WHEN something on it is circled and used THEN the
 	assert.ok(marked.pink > 100, `${marked.pink} pink pixels`);
 	assert.deepEqual(browser.errors.splice(0), []);
 });
+
+it("GIVEN Roam open on a phone and a photo in the message WHEN fingers zoom, circle, and take one step back THEN what is left is on the photo in the message", async () => {
+	const { browser } = page;
+	await browser.size(PHONE);
+	await browser.settled(DRAW);
+	await shot("phone-message");
+	await tap(DRAW);
+	await browser.settled(PHOTO);
+	const { x, y, width, height } = await browser.box(PHOTO);
+	const [middleX, middleY] = [x + width / 2, y + height / 2];
+	const scrolled = `JSON.stringify([scrollX, scrollY, visualViewport.scale])`;
+	const before = await browser.evaluate(scrolled);
+
+	await touch([
+		[
+			[middleX - 30, middleY],
+			[middleX + 30, middleY],
+		],
+		[
+			[middleX - 80, middleY],
+			[middleX + 80, middleY],
+		],
+	]);
+	await touch([[[middleX - 60, middleY]], [[middleX, middleY + 60]], [[middleX + 60, middleY]]]);
+	await touch(
+		Array.from({ length: 22 }, (_, step) => [
+			[middleX + 70 * Math.cos(step / 3.4), middleY + 70 * Math.sin(step / 3.4)] as const,
+		]),
+	);
+	await shot("phone-photo");
+	assert.equal(await browser.evaluate(scrolled), before, "the page stayed where it was");
+	await tap("[data-photo-drawing-back]");
+	await tap("[data-photo-drawing-back]");
+	await browser.wait(`document.querySelector("${USE}").disabled`);
+	await touch([[[middleX - 60, middleY]], [[middleX + 60, middleY]]]);
+	await tap(USE);
+	await browser.wait(`document.querySelector("[data-photo-drawing]") === null`);
+
+	assert.match(await browser.text(FIELD), /bed \(marked\)\.jpg/);
+	assert.deepEqual(browser.errors.splice(0), []);
+});
+
+type Spot = readonly [number, number];
+
+/** Moves as many fingers as each of `steps` has spots, from the first step to the last, and lifts them. */
+async function touch(steps: readonly (readonly Spot[])[]): Promise<void> {
+	for (const [index, spots] of steps.entries())
+		await page.browser.call("Input.dispatchTouchEvent", {
+			type: index === 0 ? "touchStart" : "touchMove",
+			touchPoints: spots.map(([x, y], id) => ({ x, y, id })),
+		});
+	await page.browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+/** Taps the middle of the first `selector`, once it can be. */
+async function tap(selector: string): Promise<void> {
+	await page.browser.wait(`document.querySelector(${JSON.stringify(selector)})?.disabled === false`);
+	await page.browser.settled(selector);
+	const { x, y, width, height } = await page.browser.box(selector);
+	await touch([[[x + width / 2, y + height / 2]]]);
+}
+
+async function shot(name: string): Promise<void> {
+	if (process.env.PI_ROAM_SHOTS !== undefined)
+		await page.browser.screenshot(join(process.env.PI_ROAM_SHOTS, `${name}.png`));
+}
 
 /** A chat in a project, shown with an empty message. */
 async function openChat(): Promise<void> {

@@ -5,7 +5,8 @@ import { Button, IconButton, SegmentedControl, TextArea } from "@earendil-works/
 import { CloseIcon, DeleteIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import styles from "./draw-layer.module.css";
-import { type Drawing, drawingMessage, isBlank, listedNotes, type Mark, type StillPage, sentArea } from "./drawing.ts";
+import { type Drawing, drawingMessage, listedNotes, type Mark, type StillPage, sentArea } from "./drawing.ts";
+import { isBlank } from "./marks.ts";
 import { messages } from "./messages.ts";
 import { drawnPicture, fileOf } from "./paint.ts";
 import type { Area } from "./part.ts";
@@ -139,14 +140,7 @@ export function DrawLayer({
 				{tool === "part" || marks.length === 0 ? (
 					<span className={styles.marks}>{t(tool === "part" ? "choosePart" : "drawHint")}</span>
 				) : (
-					<MarkList
-						disabled={sending}
-						ground={still}
-						marks={marks}
-						nameOf={(kind) => t(kind)}
-						onMarks={onMarks}
-						onWriting={setWriting}
-					/>
+					<MarkList disabled={sending} ground={still} marks={marks} onMarks={onMarks} onWriting={setWriting} />
 				)}
 				<div className={`${styles.row} ${styles.writing}`}>
 					{page === undefined ? null : <Preview marks={marks} page={page} sent={sent} width={still.width} />}
