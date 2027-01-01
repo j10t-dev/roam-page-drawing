@@ -54,6 +54,8 @@ export async function pagePicture(
 	const picture = new Image();
 	picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(withoutControls(new XMLSerializer().serializeToString(svg)))}`;
 	await picture.decode();
+	// A browser calls it ready before the pictures in its styles are in, which then come one by one.
+	if (styles.includes("data:image")) await untilQuiet(smallLooks(picture, { width, height }), WAITS);
 	const canvas = document.createElement("canvas");
 	const scale = Math.min(devicePixelRatio, SHARPEST, MOST_PIXELS / Math.max(width, height));
 	canvas.width = Math.round(width * scale);
@@ -64,6 +66,42 @@ export async function pagePicture(
 	pen.fillRect(0, 0, canvas.width, canvas.height);
 	pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
 	return canvas;
+}
+
+/** How long nothing more may appear in a drawing before it counts as whole, and how long is waited for that at most. */
+const WAITS = { quietMs: 120, longestMs: 2500 };
+
+/** Looks again and again until what `look` gives has stayed the same for `quietMs`, or `longestMs` are over. */
+export async function untilQuiet(
+	look: () => Uint32Array,
+	{ quietMs, longestMs }: { readonly quietMs: number; readonly longestMs: number },
+): Promise<void> {
+	const started = performance.now();
+	let quietSince = started;
+	let before = look();
+	while (performance.now() - started < longestMs && performance.now() - quietSince < quietMs) {
+		await new Promise((waited) => setTimeout(waited, 30));
+		const now = look();
+		if (now.some((pixel, index) => pixel !== before[index])) quietSince = performance.now();
+		before = now;
+	}
+}
+
+/** What `drawing` shows each time it is looked at, a quarter as large: enough to see that something came in. */
+function smallLooks(
+	drawing: HTMLImageElement,
+	{ width, height }: { readonly width: number; readonly height: number },
+): () => Uint32Array {
+	const small = document.createElement("canvas");
+	small.width = Math.ceil(width / 4);
+	small.height = Math.ceil(height / 4);
+	const pen = small.getContext("2d", { willReadFrequently: true });
+	return () => {
+		if (pen === null) return new Uint32Array();
+		pen.clearRect(0, 0, small.width, small.height);
+		pen.drawImage(drawing, 0, 0, small.width, small.height);
+		return new Uint32Array(pen.getImageData(0, 0, small.width, small.height).data.buffer);
+	};
 }
 
 /** The colour behind everything on the page: its own, or the browser's where it sets none, as most widgets do. */

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.1]
+
+### Fixed
+
+- Small pictures that a style puts on the page, such as the ones in the sidebar, were sometimes missing in the picture. Holding the page still takes about 0.1 seconds longer.
+
 ## [0.9.0]
 
 ### Added
