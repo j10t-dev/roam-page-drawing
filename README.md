@@ -84,6 +84,7 @@ npm run build:look-inside   # after a change of what runs inside widgets
 npm run check
 npm test            # the two with a whole page need Chrome or Chromium
 npm run test:page   # needs Chrome or Chromium
+git config core.hooksPath scripts/hooks   # once: a push then runs the check and the tests, and stops if one fails
 ```
 
 MIT.
