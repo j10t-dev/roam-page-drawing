@@ -21,7 +21,7 @@ export const messages = drawingPlugin.messages({
 		choosePart: "Drag around the part to send. Your marks are always in it.",
 		preview: "The picture that is sent",
 		notShown: "Not in the picture: a page can’t look in here",
-		drawHint: "Click a thing to write a note on it, or drag to draw.",
+		drawHint: "Click a thing to write a note on it. Click it again to take more around it. Or drag to draw.",
 		marks: "Your marks",
 		mark: (number: number, kind: string, place: string) =>
 			place === "" ? `${number} ${kind}` : `${number} ${kind} · ${place}`,

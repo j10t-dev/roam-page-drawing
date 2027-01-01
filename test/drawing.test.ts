@@ -10,6 +10,7 @@ import {
 	type Mark,
 	sentArea,
 	shortPlace,
+	widerThing,
 } from "../drawing.ts";
 import { withInside } from "../page-parts.ts";
 import type { Part } from "../part.ts";
@@ -161,6 +162,55 @@ describe("the thing a click means", () => {
 			message,
 			/\n1\. Bar here\n {3}I clicked part of sidebar "Projects", at X 100, Y 735\.\n {3}Inside: `data-coding-places`, in sidebar "Projects".*\n {3}Nearest: above and right of link "Home"/,
 		);
+	});
+
+	it("GIVEN a link that is most of its line WHEN it is clicked THEN the line is taken, but a button or a field in one stays itself", () => {
+		const parts = [
+			part('navigation "Sessions"', "", [0, 0, 300, 800], null),
+			part('line "Plan 5m"', "", [10, 40, 280, 32], 0),
+			part('link "Plan"', "", [20, 46, 200, 20], 1),
+			part('button "More"', "", [260, 46, 20, 20], 1),
+			part('row "Name"', "", [10, 100, 280, 40], 0),
+			part('field "Name"', "", [20, 105, 240, 30], 4),
+			part('row "Left"', "", [0, 200, 150, 500], 0),
+		];
+		assert.equal(clickedThing({ x: 30, y: 110 }, parts)?.name, 'field "Name"');
+		assert.deepEqual(clickedThing({ x: 30, y: 600 }, parts)?.area.width, 0, "free room in a tall one is the spot");
+		assert.equal(clickedThing({ x: 30, y: 50 }, parts)?.name, 'line "Plan 5m"');
+		assert.equal(clickedThing({ x: 265, y: 50 }, parts)?.name, 'button "More"');
+	});
+
+	it("GIVEN a choice in boxes hardly larger than each other WHEN its spot is clicked on and on THEN only what is clearly larger comes, by the name people see, then the choice again", () => {
+		const parts = [
+			part("", "data-page", [0, 0, 2000, 1200], null),
+			part('section "Chat"', "", [300, 0, 1700, 700], 0),
+			part("", "data-scroller", [300, 0, 1690, 700], 1),
+			part("", "data-row", [600, 100, 820, 500], 2),
+			part("", "data-card", [610, 105, 760, 480], 3),
+			part('group "Your answer"', "", [620, 300, 730, 250], 4),
+			part('choice "By the fence"', "", [620, 370, 730, 70], 5),
+		];
+		const names: string[] = [];
+		let thing = clickedThing({ x: 700, y: 400 }, parts);
+		for (let click = 0; thing !== undefined && click < 6; click++) {
+			names.push(thing.name);
+			thing = widerThing(thing, parts);
+		}
+		assert.deepEqual(names, [
+			'choice "By the fence"',
+			'group "Your answer"',
+			'part of section "Chat"',
+			'section "Chat"',
+			"part of the page",
+			'choice "By the fence"',
+		]);
+	});
+
+	it("GIVEN words in a box of their own WHEN they are clicked THEN the agent still reads what is next to them", () => {
+		const page = { ...PAGE, parts: [...PAGE.parts, part('text "Waiting"', "", [320, 70, 200, 20], 6)] };
+		const mark = clickedThing({ x: 330, y: 80 }, page.parts);
+		assert.ok(mark);
+		assert.match(drawingMessage(drawn([mark]), page), /Nearest: below heading "Secret plan"/);
 	});
 
 	it("GIVEN a click beside every thing WHEN it is read THEN it means none", () => {

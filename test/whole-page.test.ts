@@ -139,6 +139,10 @@ it("GIVEN a widget open beside the chat WHEN a button in it is clicked on the he
 			const pen = canvas.getContext("2d");
 			return [...pen.getImageData(${live.x + x} * scale, ${live.y + y} * scale, 1, 1).data].slice(0, 3);
 		})()`);
+	// The canvas is there before the picture is painted on it.
+	await browser.wait(
+		`document.querySelector(${JSON.stringify(PICTURE)}).getContext("2d").getImageData(1, 1, 1, 1).data[3] > 0`,
+	);
 	const [red = 255, green = 0] = await colourAt(20, 30);
 	const [, , blue = 0] = await colourAt(150, 90);
 	const [stuck = 0] = await colourAt(300, 10);

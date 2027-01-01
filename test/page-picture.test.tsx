@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { clickedThing, widerThing } from "../drawing.ts";
 import { namedParts } from "../page-parts.ts";
 import { inPixels, pagePicture } from "../page-picture.ts";
 
@@ -204,5 +205,82 @@ describe("the named parts of a page", () => {
 			{ name: "", mark: "data-test-rail-foot", area: { left: 10, top: 20, width: 200, height: 40 }, within: at - 1 },
 			{ name: 'button "Go"', mark: "", area: { left: 10, top: 20, width: 50, height: 20 }, within: at },
 		]);
+	});
+});
+
+describe("what a click on a page takes", () => {
+	/** Puts `html` on a page, and answers what a click on the words `words` in it takes, then each click on the same spot. */
+	const clicksOn = (html: string, words: string, clicks: number): string[] => {
+		for (const stage of document.querySelectorAll("[data-test-stage]")) stage.remove();
+		const stage = document.createElement("div");
+		stage.dataset.testStage = "";
+		stage.style.cssText = "position: fixed; inset: 0; background: white";
+		stage.innerHTML = html;
+		document.body.append(stage);
+		const walker = document.createTreeWalker(
+			document.querySelector("[data-test-stage]") as Node,
+			NodeFilter.SHOW_TEXT,
+		);
+		while (walker.nextNode() && !walker.currentNode.textContent?.includes(words));
+		const range = document.createRange();
+		range.selectNodeContents(walker.currentNode);
+		const { left, top, height } = range.getBoundingClientRect();
+		const { parts } = namedParts(document);
+		const taken: string[] = [];
+		let thing = clickedThing({ x: left + 5, y: top + height / 2 }, parts);
+		for (let click = 1; thing !== undefined && click <= clicks; click++) {
+			taken.push(thing.name);
+			thing = widerThing(thing, parts);
+		}
+		return taken;
+	};
+	/** A question as Roam draws it: steps to tick, and choices of three lines. */
+	const QUESTION = `
+		<form data-test-question-form style="width: 600px">
+			<div data-test-question-parts style="display: grid">
+				<label id="s1" style="display: flex"><span role="checkbox" aria-labelledby="s1" style="display: flex; width: 20px; height: 20px"></span><input type="checkbox" aria-hidden="true" style="position: absolute; opacity: 0"><span><span>Open the plan.</span></span></label>
+				<label id="s2" style="display: flex"><span role="checkbox" aria-labelledby="s2" style="display: flex; width: 20px; height: 20px"></span><span><span>Walk past the beds.</span></span></label>
+			</div>
+			<div role="radiogroup" aria-label="Your answer">
+				<label id="c1" style="display: flex"><span role="radio" aria-labelledby="c1" style="display: flex; width: 20px; height: 20px"></span><span style="display: flex"><span>By the shed<span style="display: block">Quick to dig.</span><span style="display: block"><span>Then:</span> I order seeds.</span></span></span></label>
+				<label id="c2" style="display: flex"><span role="radio" aria-labelledby="c2" style="display: flex; width: 20px; height: 20px"></span><span style="display: flex"><span>By the fence<span style="display: block">Most sun.</span><span style="display: block">Then: I hire a digger.</span></span></span></label>
+			</div>
+			<textarea aria-label="Your own answer" placeholder="Or write your own"></textarea>
+		</form>`;
+
+	it("GIVEN a question with steps and choices WHEN one step, or any line of a choice, is clicked THEN that step or that whole choice is taken", async () => {
+		await componentPage({ as: "owner" });
+		assert.deepEqual(clicksOn(QUESTION, "Walk past", 1), ['tick box "Walk past the beds."']);
+		assert.deepEqual(clicksOn(QUESTION, "I order seeds", 1), [
+			'choice "By the shed Quick to dig. Then: I order seeds."',
+		]);
+	});
+
+	it("GIVEN a taken choice WHEN the same spot is clicked again and again THEN each click takes one more around it, and after the largest it starts again", async () => {
+		await componentPage({ as: "owner" });
+		const taken = clicksOn(QUESTION, "Quick to dig", 4);
+		assert.deepEqual(taken.slice(0, 2), [
+			'choice "By the shed Quick to dig. Then: I order seeds."',
+			'group "Your answer"',
+		]);
+		const all = clicksOn(QUESTION, "Quick to dig", 20);
+		assert.ok(all.indexOf(all[0] ?? "", 1) >= 2, `it starts again: ${all.join(", ")}`);
+	});
+
+	it("GIVEN a table, a list and rows of plain boxes WHEN words in one are clicked THEN its row is taken", async () => {
+		await componentPage({ as: "owner" });
+		const plain = `<div class="row"><div>Rake</div><div>In the shed</div></div>`;
+		const html = `<table><tr><td>Peas</td><td>March</td></tr><tr><td>Beans</td><td>May</td></tr></table>
+			<ul><li><b>Dig</b> <span>today</span></li><li>Sow</li></ul>
+			<section>${plain}${plain.replace("Rake", "Hoe")}</section>`;
+		assert.deepEqual(clicksOn(html, "May", 1), ['row "Beans May"']);
+		assert.deepEqual(clicksOn(html, "today", 1), ['line "Dig today"']);
+		assert.deepEqual(clicksOn(html, "Hoe", 1), ['row "Hoe In the shed"']);
+	});
+
+	it("GIVEN words in a box of no kind WHEN they are clicked THEN they are taken, and not all around them", async () => {
+		await componentPage({ as: "owner" });
+		const html = `<div data-test-big-part style="height: 500px"><div>Waiting for an answer</div></div>`;
+		assert.deepEqual(clicksOn(html, "Waiting", 1), ['text "Waiting for an answer"']);
 	});
 });

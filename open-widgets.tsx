@@ -42,7 +42,7 @@ const Answer = obj({
 			area: Area,
 			within: nullable(int({ min: 0 })),
 		}),
-		{ max: 2000 },
+		{ max: 5000 },
 	),
 });
 

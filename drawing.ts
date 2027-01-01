@@ -3,7 +3,7 @@
 import { arr, int, lit, nullable, num, obj, SessionId, type Static, str, union } from "@earendil-works/pi-roam/v1";
 import type { SentNotes } from "./contract.ts";
 import { areaBetween, areaOf, LARGE, noteSpot, WORDS_ROOM } from "./marks.ts";
-import { isContainer, isControl, overlap } from "./page-parts.ts";
+import { isContainer, isControl, isLine, overlap } from "./page-parts.ts";
 import { Area, type Part, Parts } from "./part.ts";
 
 /** How many marks one drawing takes. */
@@ -56,20 +56,56 @@ export const Drawing = obj({
 });
 export type Drawing = Static<typeof Drawing>;
 
+type Thing = Extract<Mark, { readonly kind: "thing" }>;
+
 /**
- * The thing on the page a click at `at` means: the smallest one there, or the button or link around that. In the free
+ * The thing on the page a click at `at` means: the button, choice or line there, else the smallest thing. In the free
  * room of something large, it is the spot alone.
  */
-export function clickedThing(at: Point, parts: readonly Part[]): Extract<Mark, { readonly kind: "thing" }> | undefined {
+export function clickedThing(at: Point, parts: readonly Part[]): Thing | undefined {
 	const spot = areaBetween(at, at);
 	const around = aroundOf(spot, parts);
-	const thing = around.find(isControl) ?? around[0];
+	const control = around.find(isControl);
+	const line = around.find((part) => isLine(part) && part.area.height <= LARGE);
+	// A link that is most of its line is how the line is opened, and the line is what people see.
+	const isLineItself =
+		control?.name.startsWith("link ") === true &&
+		line !== undefined &&
+		control.area.width > 0.6 * line.area.width &&
+		size(line.area) > 1.1 * size(control.area);
+	const thing = isLineItself ? line : (control ?? line ?? around[0]);
 	if (thing === undefined) return undefined;
 	const isSpot = isContainer(thing) && thing.area.height > LARGE;
-	const named = around.find(({ name }) => name !== "");
-	const name =
-		thing.name !== "" && !isSpot ? thing.name : named === undefined ? "part of the page" : `part of ${named.name}`;
+	const name = isSpot ? partOf(around) : thing.name || partOf(around);
 	return { kind: "thing", at, area: isSpot ? spot : thing.area, name, text: "" };
+}
+
+/** Whether a click at `at` means the same as the one that took `thing`. In free room there is only the spot to go by. */
+export function isSameThing(thing: Thing, at: Point, parts: readonly Part[]): boolean {
+	const [first, now] = [clickedThing(thing.at, parts), clickedThing(at, parts)];
+	if (first === undefined || now === undefined || first.name !== now.name) return false;
+	return size(first.area) === 0 || (holds(first.area, now.area) && holds(now.area, first.area));
+}
+
+/** How much larger a thing is than the one before when another click takes it: less would look as if nothing happened. */
+const CLEARLY_LARGER = 1.5;
+
+/** What another click on the same spot means: the next larger thing around `thing`, or after the largest the first one. */
+export function widerThing(thing: Thing, parts: readonly Part[]): Thing {
+	const around = aroundOf(areaBetween(thing.at, thing.at), parts);
+	const next = around.findIndex(
+		({ area }) => holds(area, thing.area) && size(area) > CLEARLY_LARGER * size(thing.area),
+	);
+	const wider = around[next];
+	if (wider === undefined) return { ...(clickedThing(thing.at, parts) ?? thing), text: thing.text };
+	// Of several as good as equal, the one with a name people see.
+	const named = around.slice(next).find(({ name, area }) => name !== "" && size(area) <= 1.1 * size(wider.area));
+	return { ...thing, area: (named ?? wider).area, name: named?.name ?? partOf(around.slice(next)) };
+}
+
+function partOf(around: readonly Part[]): string {
+	const named = around.find(({ name }) => name !== "");
+	return named === undefined ? "part of the page" : `part of ${named.name}`;
 }
 
 /** How much of the page is shown around the marks, so that an agent sees where they are. */
@@ -245,7 +281,7 @@ const NEAR = 250;
  * those in the same part of the page, as people see it, say where it is.
  */
 function neighbours(target: Area, parts: readonly Part[]): Neighbour[] {
-	const around = aroundOf(target, parts).find(({ name }) => name !== "");
+	const around = aroundOf(target, parts).find((part) => part.name !== "" && isContainer(part) && !isLine(part));
 	const sides = parts
 		.filter((part) => part.name !== "" && (around === undefined || partsAround(part, parts).includes(around)))
 		.map((part): Neighbour => {

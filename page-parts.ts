@@ -23,7 +23,7 @@ export function namedParts(document: Document): {
 		const area = overlap(seen, box);
 		let around = within;
 		if (area.width >= 1 && area.height >= 1) {
-			const name = nameOf(element);
+			const name = nameOf(element, style.display);
 			const mark = markOf(element);
 			if (name !== "" || mark !== "") around = parts.push({ name, mark, area: rounded(area), within }) - 1;
 			if (element instanceof HTMLIFrameElement && around !== null && around !== within) frames.set(element, around);
@@ -93,59 +93,133 @@ function rounded({ left, top, width, height }: Area): Area {
 	return { left: Math.round(left), top: Math.round(top), width: Math.round(width), height: Math.round(height) };
 }
 
-/** What people call an element, by its role. Only these get a name. */
+/** What people call an element, by its role. */
 const KINDS: Readonly<Record<string, string>> = {
 	a: "link",
 	article: "message",
 	aside: "sidebar",
+	blockquote: "text",
 	button: "button",
 	canvas: "picture",
+	checkbox: "tick box",
 	combobox: "choice",
+	dd: "text",
 	dialog: "dialog",
+	dt: "text",
+	group: "group",
 	h1: "heading",
 	h2: "heading",
 	h3: "heading",
 	h4: "heading",
+	h5: "heading",
+	h6: "heading",
 	header: "header",
 	iframe: "widget",
 	img: "picture",
 	input: "field",
+	label: "label",
 	li: "line",
 	link: "link",
+	listitem: "line",
 	main: "main area",
 	menu: "menu",
 	menuitem: "menu item",
 	meter: "meter",
 	nav: "navigation",
+	option: "choice",
 	p: "text",
 	pre: "text",
+	radio: "choice",
+	radiogroup: "group",
+	row: "row",
 	section: "section",
+	select: "field",
 	separator: "divider",
+	summary: "button",
+	switch: "tick box",
 	tab: "tab",
 	tablist: "tabs",
-	td: "text",
 	textarea: "field",
 	textbox: "field",
+	tr: "row",
+	treeitem: "row",
 };
 
-/** The kinds named by the words in them when they have no label of their own. */
-const SAY_THEIR_NAME = new Set(["button", "choice", "heading", "line", "link", "menu item", "tab", "text"]);
+/** The kinds that other things stand in, named only by a label of their own: their words are those of all in them. */
+const HOLDERS = new Set([
+	"dialog",
+	"divider",
+	"field",
+	"group",
+	"header",
+	"main area",
+	"menu",
+	"message",
+	"meter",
+	"navigation",
+	"picture",
+	"section",
+	"sidebar",
+	"tabs",
+	"widget",
+]);
+
+/** What is ticked or chosen, and the line with its words that belongs to it. */
+const TICKS = '[role="checkbox"], [role="switch"], [type="checkbox"]';
+const CHOICES = '[role="radio"], [type="radio"]';
 
 /** Whether `part` is something people press or fill in: a click on what is in it means all of it. */
 export function isControl({ name }: Part): boolean {
-	return /^(button|choice|field|link|menu item|tab) "/.test(name);
+	return /^(button|choice|field|label|link|menu item|tab|tick box) "/.test(name);
+}
+
+/** Whether `part` is one line of several: a click on words in it means the line. */
+export function isLine({ name }: Part): boolean {
+	return /^(line|row) "/.test(name);
 }
 
 /** Whether `part` only holds other things: a click in the free room of a large one means that spot. */
 export function isContainer({ name }: Part): boolean {
-	return name === "" || /^(dialog|header|main area|menu|navigation|section|sidebar|tabs|widget) "/.test(name);
+	return (
+		name === "" ||
+		/^(dialog|group|header|line|main area|menu|navigation|row|section|sidebar|tabs|widget) "/.test(name)
+	);
 }
 
-function nameOf(element: Element): string {
-	const kind = KINDS[element.getAttribute("role") ?? ""] ?? KINDS[element.localName];
+function kindOf(element: Element, display: string): string | undefined {
+	if (element.localName === "label") {
+		if (element.querySelector(CHOICES) !== null) return "choice";
+		return element.querySelector(TICKS) === null ? "label" : "tick box";
+	}
+	// The line is what people see as the choice or the step, not the mark in it.
+	if (element.matches(`${CHOICES}, ${TICKS}`) && element.closest("label") !== null) return undefined;
+	const known = KINDS[element.getAttribute("role") ?? ""] ?? KINDS[element.localName];
+	if (known !== undefined) return known;
+	// A plain box: one of several alike is a row, and one with words of its own a text.
+	if (display.startsWith("inline")) return undefined;
+	const isAlike = (other: Element | null): boolean =>
+		other !== null && other.localName === element.localName && other.className === element.className;
+	if (
+		element.childElementCount > 1 &&
+		element.classList.length > 0 &&
+		(isAlike(element.previousElementSibling) || isAlike(element.nextElementSibling))
+	)
+		return "row";
+	return [...element.childNodes].some((node) => node instanceof Text && node.data.trim() !== "") ? "text" : undefined;
+}
+
+function nameOf(element: Element, display: string): string {
+	const kind = kindOf(element, display);
 	if (kind === undefined) return "";
-	const own = element.getAttribute("aria-label") ?? element.getAttribute("title") ?? element.getAttribute("alt") ?? "";
-	const label = own === "" && SAY_THEIR_NAME.has(kind) ? (element.textContent ?? "") : own;
+	const own =
+		element.getAttribute("aria-label") ??
+		element.getAttribute("title") ??
+		element.getAttribute("alt") ??
+		element.getAttribute("placeholder") ??
+		"";
+	// As they are seen: with a space where a new line starts.
+	const seen = element instanceof HTMLElement ? element.innerText : (element.textContent ?? "");
+	const label = own === "" && !HOLDERS.has(kind) ? seen : own;
 	const words = [...label.replace(/\s+/g, " ").replaceAll('"', "'").trim()];
 	if (words.length === 0) return "";
 	return `${kind} "${words.length > 60 ? `${words.slice(0, 59).join("")}…` : words.join("")}"`;

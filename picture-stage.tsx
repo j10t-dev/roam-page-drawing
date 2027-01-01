@@ -13,7 +13,16 @@ import {
 	useState,
 } from "react";
 import styles from "./draw-layer.module.css";
-import { clickedThing, type Mark, MOST_MARKS, type Point, type StillPage, shortPlace } from "./drawing.ts";
+import {
+	clickedThing,
+	isSameThing,
+	type Mark,
+	MOST_MARKS,
+	type Point,
+	type StillPage,
+	shortPlace,
+	widerThing,
+} from "./drawing.ts";
 import { anchorOf, areaBetween, type Drawn, drawnTo, isBlank, noteSpot, startedMark } from "./marks.ts";
 import { messages } from "./messages.ts";
 import { paint, paintPointedAt, paintUnsent } from "./paint.ts";
@@ -111,6 +120,12 @@ export function PictureStage({
 		} else if (stroke === undefined && event.pointerType === "mouse")
 			setPointedAt(clickedThing(spotOf(event), ground.parts));
 	};
+	/** Whether `event` is where `spot` was clicked, as nearly as a hand hits the same spot again. */
+	const isOn = (spot: Point, event: PointerEvent<HTMLCanvasElement>): boolean => {
+		const { x, y } = spotOf(event);
+		const shrunk = event.currentTarget.getBoundingClientRect().width / ground.width;
+		return Math.hypot(x - spot.x, y - spot.y) * shrunk <= (event.pointerType === "mouse" ? 6 : 24);
+	};
 	const release = (event: PointerEvent<HTMLCanvasElement>): void => {
 		if (stroke === undefined || !event.isPrimary) return;
 		setStroke(undefined);
@@ -125,6 +140,20 @@ export function PictureStage({
 		const isClick = furthestAt(event) < (event.pointerType === "mouse" ? 4 : 10);
 		// Blank words from before went when this was pressed.
 		const before = marks.filter((mark) => !isBlank(mark));
+		const at = ended.mark.kind === "box" && isClick ? ended.mark.from : undefined;
+		const again =
+			at === undefined
+				? -1
+				: before.findLastIndex(
+						(mark) => mark.kind === "thing" && isOn(mark.at, event) && isSameThing(mark, at, ground.parts),
+					);
+		const clicked = before[again];
+		if (clicked?.kind === "thing") {
+			// A note that was kept opens as it is. Once it is open, another click takes more around its thing.
+			if (again === writing) onMarks(before.with(again, widerThing(clicked, ground.parts)));
+			else onWriting(again);
+			return;
+		}
 		const mark =
 			ended.mark.kind !== "words" && isClick
 				? ended.mark.kind === "box"
@@ -150,6 +179,8 @@ export function PictureStage({
 				aria-label={label}
 				className={styles.page}
 				height={picture?.naturalHeight ?? ground.height}
+				// An open note keeps the cursor while its thing is clicked again.
+				onMouseDown={(event) => event.preventDefault()}
 				onPointerCancel={(event) => event.isPrimary && setStroke(undefined)}
 				onPointerDown={press}
 				onPointerLeave={() => setPointedAt(undefined)}
@@ -283,6 +314,8 @@ function NoteBox({
 				aria-label={t("noteLabel", number)}
 				// Opened by drawing the mark, to write about it.
 				autoFocus
+				// It opens anew when its thing grows: what is written by then goes on at its end.
+				onFocus={({ currentTarget }) => currentTarget.setSelectionRange(mark.text.length, mark.text.length)}
 				maxLength={500}
 				onKeyDown={(event) => isEnter(event) && onKeep()}
 				onValueChange={onWrite}

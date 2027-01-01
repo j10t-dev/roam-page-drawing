@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0]
+
+### Added
+
+- Click the same spot again to take more around it: from one choice to all of them, to the card, to the conversation. After the largest it starts again. What you wrote in the note stays. A click on something with a kept note opens that note.
+
+### Changed
+
+- A click takes one line: a step with its tick box, a choice with all its lines, a row of a table, a list or the sidebar. Before, a click in a question took a whole block or only the spot.
+- Names keep a space where a new line starts, and words in a plain box have a name too.
+
 ## [0.8.0]
 
 ### Changed

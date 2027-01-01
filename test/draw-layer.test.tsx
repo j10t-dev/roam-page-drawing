@@ -22,6 +22,9 @@ function stillPage(): StillPage {
 	pen.fillRect(200, 0, 200, 200);
 	const parts = [
 		{ name: 'sidebar "Places"', mark: "", area: { left: 0, top: 0, width: 200, height: 200 }, within: null },
+		{ name: 'line "Dig"', mark: "", area: { left: 40, top: 100, width: 100, height: 20 }, within: 0 },
+		{ name: 'line "Sow"', mark: "", area: { left: 40, top: 120, width: 100, height: 20 }, within: 0 },
+		{ name: 'message "You"', mark: "", area: { left: 290, top: 60, width: 100, height: 130 }, within: null },
 		{ name: 'button "Go"', mark: "", area: { left: 240, top: 10, width: 30, height: 20 }, within: null },
 	];
 	return { id: "still", address: "/w/pi", width: 400, height: 200, picture: canvas.toDataURL(), parts };
@@ -182,9 +185,81 @@ describe("a drawing on a still page", () => {
 		);
 	});
 
+	it("GIVEN a line with a note begun WHEN the same spot is clicked again THEN the note is on what is around it, and goes on where it was", async () => {
+		const page = await open();
+		await page.drag([60, 110], [60, 110]);
+		await page.user.keyboard("Too");
+		await page.drag([61, 110], [61, 110]);
+		await page.user.keyboard(" low");
+
+		await waitFor(() =>
+			assert.equal((page.screen.getByLabelText("Your note on 1") as HTMLTextAreaElement).value, "Too low"),
+		);
+		// Without words in it, the list says what it is on.
+		await page.user.clear(page.screen.getByLabelText("Your note on 1"));
+		const listed = (): (string | null)[] => page.screen.getAllByRole("listitem").map((row) => row.textContent);
+		await waitFor(() => assert.deepEqual(listed(), ['1 Clicked · sidebar "Places"']));
+		await page.drag([60, 110], [60, 110]);
+		await waitFor(() => assert.deepEqual(listed(), ['1 Clicked · line "Dig"']));
+	});
+
+	it("GIVEN a kept note on a line WHEN a finger taps the line again, then the one right below it THEN the note opens as it was, and the other line gets one of its own", async () => {
+		const page = await open();
+		const touch = await fingersOn(page);
+		const tap = async (spot: Spot): Promise<void> => {
+			await touch("pointerdown", 1, spot);
+			await touch("pointerup", 1, spot);
+		};
+		const listed = (): (string | null)[] => page.screen.getAllByRole("listitem").map((row) => row.textContent);
+		await tap([60, 112]);
+		await page.user.keyboard("Too low{Enter}");
+
+		await tap([60, 112]);
+		await page.user.clear(await page.screen.findByLabelText("Your note on 1"));
+		await waitFor(() => assert.deepEqual(listed(), ['1 Clicked · line "Dig"']));
+		await page.user.keyboard("Too low{Enter}");
+		await tap([60, 124]);
+		await page.user.keyboard("And this{Enter}");
+
+		await waitFor(() => assert.deepEqual(listed(), ["1 Clicked · Too low", "2 Clicked · And this"]));
+	});
+
+	it("GIVEN a note begun on something large WHEN the spot is clicked again THEN what is typed still goes into it", async () => {
+		const page = await open();
+		await page.drag([330, 150], [330, 150]);
+		await page.user.keyboard("All");
+		await page.drag([330, 150], [330, 150]);
+		await page.user.keyboard(" of it{Enter}");
+
+		await waitFor(() =>
+			assert.deepEqual(
+				page.screen.getAllByRole("listitem").map((row) => row.textContent),
+				["1 Clicked · All of it"],
+			),
+		);
+	});
+
+	it("GIVEN a line tapped with a finger WHEN the finger taps nearly there again THEN it takes more around it", async () => {
+		const page = await open();
+		const touch = await fingersOn(page);
+		for (const spot of [
+			[60, 110],
+			[66, 104],
+		] as const) {
+			await touch("pointerdown", 1, spot);
+			await touch("pointerup", 1, spot);
+		}
+		await waitFor(() =>
+			assert.deepEqual(
+				page.screen.getAllByRole("listitem").map((row) => row.textContent),
+				['1 Clicked · sidebar "Places"'],
+			),
+		);
+	});
+
 	it("GIVEN a click where nothing is, and a box WHEN the box is taken back THEN no mark is left", async () => {
 		const page = await open();
-		await page.drag([300, 20], [300, 20]);
+		await page.drag([220, 20], [220, 20]);
 		assert.equal(page.screen.queryByRole("list", { name: "Your marks" }), null);
 
 		await page.drag([20, 20], [150, 60]);
