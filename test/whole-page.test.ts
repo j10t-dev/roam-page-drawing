@@ -89,7 +89,8 @@ it("GIVEN an open session WHEN the page is drawn on and loaded again THEN the dr
 
 it("GIVEN a widget open beside the chat WHEN a button in it is clicked on the held page THEN its name, its parts and its picture are on the page", async () => {
 	const { browser } = page;
-	const html = `<!doctype html><style>body{margin:0;background:rgb(0,128,0)}button{position:absolute;left:40px;top:40px;width:120px;height:60px;border:0;background:rgb(0,0,255)}</style><div style="height:3000px"></div><button>Done</button><script>document.querySelector("button").style.top="540px";scrollTo(0,500)</script>`;
+	// Without a doctype, scrolled down, with a header that sticks and a picture only the widget itself can read.
+	const html = `<style>body{margin:0;background:rgb(0,128,0)}header{position:sticky;top:0;height:20px;background:rgb(255,0,0)}button,img{position:absolute;top:540px;width:120px;height:60px;border:0}button{left:40px;background:rgb(0,0,255)}img{left:200px}</style><header></header><div style="height:3000px"></div><button>Done</button><img alt=""><script>const c=document.createElement("canvas");c.width=c.height=9;const g=c.getContext("2d");g.fillStyle="rgb(255,0,0)";g.fillRect(0,0,9,9);c.toBlob((b)=>{document.querySelector("img").src=URL.createObjectURL(b)});scrollTo(0,500)</script>`;
 	const { session, widget } = await page.server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		const by = { kind: "person", person: page.as.person } as const;
@@ -128,8 +129,15 @@ it("GIVEN a widget open beside the chat WHEN a button in it is clicked on the he
 			const pen = canvas.getContext("2d");
 			return [...pen.getImageData(${live.x + x} * scale, ${live.y + y} * scale, 1, 1).data].slice(0, 3);
 		})()`);
-	const [red = 255, green = 0] = await colourAt(20, 20);
+	const [red = 255, green = 0] = await colourAt(20, 30);
 	const [, , blue = 0] = await colourAt(150, 90);
+	const [stuck = 0] = await colourAt(300, 10);
+	const [drawn = 0] = await colourAt(260, 70);
+	const faults = await page.server.host.root(async (ctx) => {
+		const held = withTicks(await ctx.get(WidgetKind.contract, { workspace: session, thing: widget }), "write");
+		assert.ok(held);
+		return (await until(held.errors, () => true, ctx)).errors;
+	}, context);
 	for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
 		await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: 1, clickCount: 1 });
 	await browser.wait(`document.querySelector(${JSON.stringify(NOTE)}) !== null`);
@@ -137,6 +145,8 @@ it("GIVEN a widget open beside the chat WHEN a button in it is clicked on the he
 	assert.match(await browser.text("[data-page-drawing] ul"), /^1 Clicked · button "Done"$/);
 	assert.ok(red < 30 && Math.abs(green - 128) < 12, "the widget's ground is green");
 	assert.ok(blue > 225, "the button stands where it was scrolled to");
+	assert.ok(stuck > 225 && drawn > 225, "the header and the picture are there");
+	assert.deepEqual(faults, [], "the look left no fault with the widget");
 	assert.deepEqual(browser.errors.splice(0), []);
 });
 

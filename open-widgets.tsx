@@ -31,13 +31,13 @@ export type Look = Static<typeof Answer> & { readonly name: string };
 
 /**
  * What a widget may answer. Its own code runs beside ours and could answer anything, and names end up in the person's
- * message: so each is one short line, each attribute is one, and the picture is one.
+ * message: so each name is a kind of thing and a label in quotes, each attribute is one, and the picture is one.
  */
 const Answer = obj({
 	picture: str({ pattern: "^data:image/(webp|png);base64,[A-Za-z0-9+/=]+$" }),
 	parts: arr(
 		obj({
-			name: str({ max: 160, pattern: "^[^\\r\\n]*$" }),
+			name: str({ max: 160, pattern: '^([a-z ]+ "[^"\\r\\n]*")?$' }),
 			mark: str({ max: 120, pattern: '^(data-[a-z-]+(="[A-Za-z0-9.-]*")?)?$' }),
 			area: Area,
 			within: nullable(int({ min: 0 })),
@@ -105,14 +105,19 @@ export function LookInside({
 	return null;
 }
 
-/** The row of `frame` among the frames Roam knows the widget to be open in: this person's, in front, and as large. */
+/**
+ * The row of `frame` among the frames Roam knows the widget to be open in: this person's, in front, of the same version
+ * and as large. None if two are alike: the other one may be scrolled elsewhere.
+ */
 function shownIn(frame: HTMLIFrameElement, rows: readonly FrameRow[], me: PersonId): FrameRow | undefined {
-	return rows.findLast(
-		({ by, visible, width, height }) =>
+	const alike = rows.filter(
+		({ by, visible, version, width, height }) =>
 			by.kind === "person" &&
 			by.person === me &&
 			visible &&
+			String(version) === frame.dataset.htmlWidgetsFrame &&
 			Math.abs(width - frame.clientWidth) <= 1 &&
 			Math.abs(height - frame.clientHeight) <= 1,
 	);
+	return alike.length === 1 ? alike[0] : undefined;
 }

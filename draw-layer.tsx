@@ -17,14 +17,12 @@ import styles from "./draw-layer.module.css";
 import {
 	anchorOf,
 	areaBetween,
-	areaOf,
 	clickedThing,
 	type Drawing,
 	type Drawn,
 	drawingMessage,
 	drawnTo,
 	isBlank,
-	isSlip,
 	type Mark,
 	MOST_MARKS,
 	noteSpot,
@@ -73,6 +71,8 @@ export function DrawLayer({
 	const [tool, setTool] = useState<Tool>("box");
 	const [stroke, setStroke] = useState<Stroke>();
 	const [writing, setWriting] = useState<number>();
+	// Where a press began on the screen, and how far it has gone from there at most: a click hardly moves.
+	const pressed = useRef({ x: 0, y: 0, furthest: 0 });
 	// What a click would take, while a mouse is over it.
 	const [pointedAt, setPointedAt] = useState<ReturnType<typeof clickedThing>>();
 	const [sending, setSending] = useState(false);
@@ -107,13 +107,22 @@ export function DrawLayer({
 	const press = (event: PointerEvent<HTMLCanvasElement>): void => {
 		if (sending || event.button !== 0 || !event.isPrimary) return;
 		event.currentTarget.setPointerCapture(event.pointerId);
+		pressed.current = { x: event.clientX, y: event.clientY, furthest: 0 };
 		const at = spotOf(event);
 		if (tool === "part") setStroke({ kind: "part", from: at, to: at });
 		else if (marks.length < MOST_MARKS) setStroke({ kind: "mark", mark: startedMark(tool, at) });
 	};
+	/** How far the press has gone from where it began, at most, once it is at `event`. */
+	const furthestAt = (event: PointerEvent<HTMLCanvasElement>): number => {
+		const { x, y, furthest } = pressed.current;
+		pressed.current.furthest = Math.max(furthest, Math.hypot(event.clientX - x, event.clientY - y));
+		return pressed.current.furthest;
+	};
 	const move = (event: PointerEvent<HTMLCanvasElement>): void => {
-		if (stroke !== undefined && event.isPrimary) setStroke(strokeTo(stroke, spotOf(event)));
-		else if (stroke === undefined && event.pointerType === "mouse")
+		if (stroke !== undefined && event.isPrimary) {
+			furthestAt(event);
+			setStroke(strokeTo(stroke, spotOf(event)));
+		} else if (stroke === undefined && event.pointerType === "mouse")
 			setPointedAt(clickedThing(spotOf(event), still.parts));
 	};
 	const release = (event: PointerEvent<HTMLCanvasElement>): void => {
@@ -127,10 +136,12 @@ export function DrawLayer({
 			setTool("box");
 			return;
 		}
+		// A finger rolls more than a mouse slips.
+		const isClick = furthestAt(event) < (event.pointerType === "mouse" ? 4 : 10);
 		// Blank words from before went when this was pressed.
 		const before = marks.filter((mark) => !isBlank(mark));
 		const mark =
-			ended.mark.kind !== "words" && isSlip(areaOf(ended.mark))
+			ended.mark.kind !== "words" && isClick
 				? ended.mark.kind === "box"
 					? clickedThing(ended.mark.from, still.parts)
 					: undefined
@@ -181,7 +192,8 @@ export function DrawLayer({
 				{written === undefined || writing === undefined ? null : (
 					<NoteBox
 						canvas={canvas}
-						key={writing}
+						// Each opens with the cursor in it, also one that went along to another thing.
+						key={`${writing} ${anchorOf(written).left} ${anchorOf(written).top}`}
 						mark={written}
 						number={writing + 1}
 						onKeep={() => setWriting(undefined)}

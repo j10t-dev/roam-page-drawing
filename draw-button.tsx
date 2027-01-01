@@ -190,10 +190,11 @@ async function holdStill(notShown: string, look: (open: OpenWidget) => Promise<L
 		async (frame) => (await widgets.find(({ open }) => open.frame === frame)?.looked)?.picture,
 	);
 	let all = parts;
-	for (const { open, place, corner, looked } of widgets) {
+	// From the last to the first, as what is put in moves what comes after it.
+	for (const { open, place, corner, looked } of widgets.toReversed()) {
 		const seen = await looked;
 		if (seen === undefined) continue;
-		const name = `widget "${seen.name}"`;
+		const name = `widget "${seen.name.replaceAll('"', "'")}"`;
 		all = withInside(all, { frame: place, corner, name, mark: open.widget, inside: seen.parts });
 	}
 	return { id: uuidv7(), address, width, height, picture: canvas.toDataURL("image/png"), parts: all };

@@ -6,6 +6,11 @@
 
 - HTML widgets are in the picture, and you can click a thing inside one. The agent reads the widget's name and id, and what you clicked in it. It works for widgets you may change; others stay a striped box.
 
+### Fixed
+
+- After a click on a second thing the cursor is in its note again. A finger that rolls a little still clicks.
+- Headers that stick, rules a script added and pictures only the page itself can read show in the picture.
+
 ## [0.4.0]
 
 ### Added

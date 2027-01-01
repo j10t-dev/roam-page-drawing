@@ -11,7 +11,8 @@ export function namedParts(document: Document): {
 	readonly parts: Part[];
 	readonly frames: ReadonlyMap<HTMLIFrameElement, number>;
 } {
-	const view = document.documentElement;
+	// What scrolls the window, and so is as large as what shows of it: the body, on a page without a doctype.
+	const view = document.scrollingElement ?? document.documentElement;
 	const parts: Part[] = [];
 	const frames = new Map<HTMLIFrameElement, number>();
 	const visit = (element: Element, seen: Area, within: number | null): void => {
@@ -58,16 +59,22 @@ export function withInside(
 ): Part[] {
 	const outer = parts[frame];
 	if (outer === undefined) return [...parts];
-	const all = parts.with(frame, { ...outer, name, mark });
+	const within: Part[] = [];
 	const places = new Map<number, number>();
 	for (const [index, part] of inside.entries()) {
 		const { left, top, width, height } = part.area;
 		const area = overlap(outer.area, { left: left + corner.left, top: top + corner.top, width, height });
 		if (area.width < 1 || area.height < 1) continue;
 		const around = part.within === null ? undefined : places.get(part.within);
-		places.set(index, all.push({ ...part, area: rounded(area), within: around ?? frame }) - 1);
+		places.set(index, frame + within.push({ ...part, area: rounded(area), within: around ?? frame }));
 	}
-	return all;
+	// Right after the frame: what comes later on the page may lie in front of it.
+	const later = parts
+		.slice(frame + 1)
+		.map((part) =>
+			part.within !== null && part.within > frame ? { ...part, within: part.within + within.length } : part,
+		);
+	return [...parts.slice(0, frame), { ...outer, name, mark }, ...within, ...later];
 }
 
 /** The part of `one` that `other` covers; without width or height where they don't meet. */
@@ -139,7 +146,7 @@ function nameOf(element: Element): string {
 	if (kind === undefined) return "";
 	const own = element.getAttribute("aria-label") ?? element.getAttribute("title") ?? element.getAttribute("alt") ?? "";
 	const label = own === "" && SAY_THEIR_NAME.has(kind) ? (element.textContent ?? "") : own;
-	const words = [...label.replace(/\s+/g, " ").trim()];
+	const words = [...label.replace(/\s+/g, " ").replaceAll('"', "'").trim()];
 	if (words.length === 0) return "";
 	return `${kind} "${words.length > 60 ? `${words.slice(0, 59).join("")}…` : words.join("")}"`;
 }

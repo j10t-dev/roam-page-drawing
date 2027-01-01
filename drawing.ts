@@ -140,11 +140,6 @@ export function anchorOf(mark: Mark): Area {
 	return mark.kind === "thing" && mark.area.height > LARGE ? areaBetween(mark.at, mark.at) : areaOf(mark);
 }
 
-/** Whether `area` is too small to have been meant: a press that hardly moved. */
-export function isSlip({ width, height }: Area): boolean {
-	return width < 4 && height < 4;
-}
-
 /** How much of the page is shown around the marks, so that an agent sees where they are. */
 const ROOM = 160;
 /** What a mark's line, and the number beside it, take up around it. */

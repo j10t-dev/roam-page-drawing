@@ -102,11 +102,14 @@ describe("a drawing on a still page", () => {
 		assert.deepEqual([taken.parts[1].type, taken.parts[1].label], ["pi.files.file", "drawing on the page.png"]);
 	});
 
-	it("GIVEN a second finger on the page WHEN it moves and lifts THEN the first one's mark goes on as it was", async () => {
-		const page = await open();
+	/** What a finger does to the page, by its events. */
+	const fingersOn = async (
+		page: ComponentPage,
+	): Promise<(type: string, pointerId: number, spot: Spot) => Promise<void>> => {
 		const canvas = page.screen.getByRole("img", { name: /held still/ });
 		const { left, top, width, height } = canvas.getBoundingClientRect();
-		const touch = async (type: string, pointerId: number, [x, y]: Spot): Promise<void> => {
+		canvas.setPointerCapture = () => {};
+		return async (type: string, pointerId: number, [x, y]: Spot): Promise<void> => {
 			canvas.dispatchEvent(
 				new PointerEvent(type, {
 					bubbles: true,
@@ -120,7 +123,11 @@ describe("a drawing on a still page", () => {
 			// The page draws between two events of a finger.
 			await new Promise((painted) => requestAnimationFrame(painted));
 		};
-		canvas.setPointerCapture = () => {};
+	};
+
+	it("GIVEN a second finger on the page WHEN it moves and lifts THEN the first one's mark goes on as it was", async () => {
+		const page = await open();
+		const touch = await fingersOn(page);
 		await touch("pointerdown", 1, [20, 20]);
 		await touch("pointermove", 2, [380, 180]);
 		await touch("pointerup", 2, [380, 180]);
@@ -132,14 +139,31 @@ describe("a drawing on a still page", () => {
 		await page.screen.findByRole("list", { name: "Your marks" }, LONG);
 	});
 
+	it("GIVEN a thing on the page WHEN a finger taps it and rolls a little THEN it is clicked, not drawn around", async () => {
+		const page = await open();
+		const touch = await fingersOn(page);
+
+		await touch("pointerdown", 1, [20, 20]);
+		await touch("pointermove", 1, [25, 24]);
+		await touch("pointerup", 1, [25, 24]);
+
+		await page.user.keyboard("Wider{Enter}");
+		await waitFor(() =>
+			assert.deepEqual(
+				page.screen.getAllByRole("listitem").map((row) => row.textContent),
+				["1 Clicked · Wider"],
+			),
+		);
+	});
+
 	it("GIVEN a thing on the page WHEN it is clicked THEN its note opens, and one still without a word goes along to the next click", async () => {
 		const page = await open();
 		await page.drag([20, 20], [20, 20]);
 		await page.screen.findByLabelText("Your note on 1");
 
-		await page.drag([250, 20], [250, 20]);
-		await page.user.type(await page.screen.findByLabelText("Your note on 1"), "Wider");
-		await page.user.keyboard("{Enter}");
+		await page.drag([250, 20], [251, 21]);
+		// As a person does: straight on, without a press on the field.
+		await page.user.keyboard("Wider{Enter}");
 
 		await waitFor(() => assert.equal(page.screen.queryByLabelText("Your note on 1"), null));
 		assert.deepEqual(

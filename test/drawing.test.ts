@@ -159,6 +159,8 @@ describe("what is inside a frame", () => {
 		const page = [
 			part('sidebar "Projects"', "", [0, 0, 300, 800], null),
 			part('widget "The widget"', "data-x-frame", [400, 100, 200, 300], null),
+			part('menu "More"', "", [500, 110, 90, 60], null),
+			part('menu item "Delete"', "", [500, 120, 90, 30], 2),
 		];
 		const inside = [
 			part('line "Dig"', "", [10, 20, 180, 30], null),
@@ -173,6 +175,9 @@ describe("what is inside a frame", () => {
 				part('widget "Tracker"', "w1", [400, 100, 200, 300], null),
 				part('line "Dig"', "", [410, 120, 180, 30], 1),
 				part('button "Done"', "", [550, 125, 40, 20], 2),
+				// In front of the widget, so still after all that is in it.
+				part('menu "More"', "", [500, 110, 90, 60], null),
+				part('menu item "Delete"', "", [500, 120, 90, 30], 4),
 			],
 		);
 	});

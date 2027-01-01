@@ -99,6 +99,28 @@ describe("the picture of a page", () => {
 		);
 	});
 
+	it("GIVEN a rule a script added and a header that sticks WHEN the page is pictured THEN both show as they do", async () => {
+		await shown((stage) => {
+			const styles = document.createElement("style");
+			styles.textContent = "[data-test-stage] .added { height: 50px }";
+			const list = box("position: absolute; left: 0; top: 0; width: 100px; height: 100px; overflow: auto");
+			const header = box("position: sticky; top: 0; height: 20px; background: green");
+			const added = box("margin-top: 100px");
+			added.className = "added";
+			list.append(header, added, box("height: 900px"));
+			stage.append(styles, list);
+			requestAnimationFrame(() => {
+				styles.sheet?.insertRule("[data-test-stage] .added { background: blue }");
+				list.scrollTo(0, 90);
+			});
+		});
+		await new Promise((painted) => setTimeout(painted, 200));
+
+		const picture = await pagePicture("█████");
+
+		assert.deepEqual([colourAt(picture, 50, 10), colourAt(picture, 50, 60)], [GREEN, BLUE]);
+	});
+
 	it("GIVEN lengths in parts of the window WHEN a picture of another size is made THEN they stay as long as they were", () => {
 		assert.equal(
 			inPixels(".a{height:calc(100dvh - 2.5vw);width:50vmin} .b-10vh{color:#10a}", { width: 2000, height: 1000 }),

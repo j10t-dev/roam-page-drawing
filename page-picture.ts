@@ -16,6 +16,7 @@ export async function pagePicture(
 	const page = document.documentElement;
 	// The whole window, its own scroll bar included: a widget as wide as its frame.
 	const { innerWidth: width, innerHeight: height } = window;
+	const shown = document.scrollingElement ?? page;
 	// The page moves on while its styles are read, so what it shows is copied first.
 	const frames = new Map<HTMLIFrameElement, HTMLElement>();
 	const copy = copyOf(page, frames);
@@ -46,7 +47,7 @@ export async function pagePicture(
 	const frame = drawn.createElementNS(SVG, "foreignObject");
 	frame.setAttribute("width", "100%");
 	frame.setAttribute("height", "100%");
-	setStyle(copy, { display: "block", width: `${page.clientWidth}px`, height: `${page.clientHeight}px` });
+	setStyle(copy, { display: "block", width: `${shown.clientWidth}px`, height: `${shown.clientHeight}px` });
 	frame.append(copy);
 	svg.append(style, frame);
 
@@ -128,6 +129,12 @@ function writeState(live: Element, copy: Element, frames: Map<HTMLIFrameElement,
 			"box-sizing": "border-box",
 			height: `${live.getBoundingClientRect().height}px`,
 		});
+	if (copy instanceof HTMLElement && live instanceof HTMLElement && getComputedStyle(live).position === "sticky") {
+		const { x, y } = stuckBy(live);
+		setStyle(copy, { position: "relative", inset: "auto", left: `${x}px`, top: `${y}px` });
+	}
+	if (live instanceof HTMLImageElement && copy instanceof HTMLImageElement && live.currentSrc.startsWith("blob:"))
+		copy.src = drawingOf(drawn(live));
 	// By place, before any of them is replaced.
 	const copies = [...copy.children];
 	const scroll = scrollOf(live);
@@ -143,13 +150,33 @@ function writeState(live: Element, copy: Element, frames: Map<HTMLIFrameElement,
 	}
 }
 
+/** How far `live`, which sticks, is held from where it would stand. It is let go for the measuring and put back at once. */
+function stuckBy(live: HTMLElement): { readonly x: number; readonly y: number } {
+	const held = live.getBoundingClientRect();
+	const written = live.getAttribute("style");
+	setStyle(live, { position: "relative", inset: "auto" });
+	const free = live.getBoundingClientRect();
+	if (written === null) live.removeAttribute("style");
+	else live.style.cssText = written;
+	return { x: held.left - free.left, y: held.top - free.top };
+}
+
+/** What `image` shows, for one whose address only the page itself can use, and not fetch. */
+function drawn(image: HTMLImageElement): HTMLCanvasElement {
+	const canvas = document.createElement("canvas");
+	canvas.width = image.naturalWidth;
+	canvas.height = image.naturalHeight;
+	canvas.getContext("2d")?.drawImage(image, 0, 0);
+	return canvas;
+}
+
 /** How far `live` is scrolled, as a move of its content, and the room its scroll bar takes. Nothing if it can't scroll. */
 function scrollOf(live: Element): { readonly moved?: string; readonly bar: Record<string, string> } | undefined {
 	const style = getComputedStyle(live);
 	const isPage = live === document.documentElement;
 	if (!(live instanceof HTMLElement)) return undefined;
 	if (!isPage && !/auto|scroll|hidden/.test(`${style.overflowX} ${style.overflowY}`)) return undefined;
-	const { scrollLeft, scrollTop } = live;
+	const [scrollLeft, scrollTop] = isPage ? [scrollX, scrollY] : [live.scrollLeft, live.scrollTop];
 	const moved = scrollLeft === 0 && scrollTop === 0 ? {} : { moved: `${-scrollLeft}px ${-scrollTop}px` };
 	// The page's own bar is beside it, and not in its width.
 	if (isPage) return { ...moved, bar: {} };
@@ -236,10 +263,15 @@ async function styleText(
 async function writtenIn(sheet: CSSStyleSheet): Promise<string> {
 	const { href, ownerNode } = sheet;
 	if (href === null) {
-		if (ownerNode instanceof HTMLStyleElement) return ownerNode.textContent ?? "";
-		return [...sheet.cssRules].map(({ cssText }) => cssText).join("\n");
+		const written = ownerNode instanceof HTMLStyleElement ? (ownerNode.textContent ?? "") : "";
+		// A script may have added rules to it, which its text doesn't say.
+		const plain = new CSSStyleSheet();
+		plain.replaceSync(written);
+		const known = new Set([...plain.cssRules].map(({ cssText }) => cssText));
+		const added = [...sheet.cssRules].map(({ cssText }) => cssText).filter((rule) => !known.has(rule));
+		return [written, ...added].join("\n");
 	}
-	if (new URL(href).origin === location.origin) return (await readAgain(href)).text();
+	if (new URL(href).origin === self.origin) return (await readAgain(href)).text();
 	return readAgain(href).then(
 		(answer) => answer.text(),
 		() => "",
@@ -278,8 +310,13 @@ function isInUse(face: string): boolean {
 	);
 }
 
-/** What is at `address`, as a data address; nothing if it can't be read. */
+/**
+ * What is at `address`, as a data address; nothing if it can't be read. Only asked for where it may be: a widget that is
+ * refused one would report that as a fault of its own.
+ */
 async function dataAddress(address: string): Promise<string | undefined> {
+	const { protocol, origin } = new URL(address);
+	if (protocol !== "https:" && (protocol === "blob:" || origin !== self.origin)) return undefined;
 	try {
 		const content = await (await readAgain(address)).blob();
 		return await new Promise((resolve, reject) => {
