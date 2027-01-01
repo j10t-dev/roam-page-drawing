@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { DESKTOP, type OpenedPage, openPage, owner } from "@earendil-works/pi-roam/v1/testing";
@@ -81,6 +82,61 @@ it("GIVEN an open session WHEN the page is drawn on and loaded again THEN the dr
 		"For both plans, please.",
 	);
 	assert.equal(await browser.text("[data-page-drawing] option:checked"), "Plan the beds · Garden");
+	// The next case starts with a page of its own.
+	await browser.click('[data-page-drawing] button[aria-label="Throw the drawing away"]');
+	assert.deepEqual(browser.errors.splice(0), []);
+});
+
+it("GIVEN a widget open beside the chat WHEN a button in it is clicked on the held page THEN its name, its parts and its picture are on the page", async () => {
+	const { browser } = page;
+	const html = `<!doctype html><style>body{margin:0;background:rgb(0,128,0)}button{position:absolute;left:40px;top:40px;width:120px;height:60px;border:0;background:rgb(0,0,255)}</style><div style="height:3000px"></div><button>Done</button><script>document.querySelector("button").style.top="540px";scrollTo(0,500)</script>`;
+	const { session, widget } = await page.server.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const by = { kind: "person", person: page.as.person } as const;
+		const workspace = await things.pi({}, ctx);
+		const made = await makeWorkspace(
+			things,
+			SessionWorkspace,
+			{ workspace, name: "Plans", input: { model: null }, by },
+			ctx,
+		);
+		const thing = await things.make(
+			{ workspace: made.workspace, kind: WidgetKind.name, name: "Tracker", input: { html }, by },
+			ctx,
+		);
+		return { session: made.workspace, widget: thing.thing };
+	}, context);
+	await page.open(`/at/w/${session}/t/${widget}?from=pi.coding.app`);
+	const frame = "iframe[data-html-widgets-frame]";
+	await browser.wait(`document.querySelector(${JSON.stringify(frame)}) !== null`);
+	await page.server.host.root(async (ctx) => {
+		const held = withTicks(await ctx.get(WidgetKind.contract, { workspace: session, thing: widget }), "write");
+		assert.ok(held);
+		await until(held.frames, (rows) => rows.some(({ visible }) => visible), ctx);
+	}, context);
+
+	await browser.click(BUTTON);
+	await browser.settled(PICTURE);
+	const live = await browser.box(frame);
+	const still = await browser.box(PICTURE);
+	const scale = still.width / DESKTOP.width;
+	const at = { x: still.x + (live.x + 60) * scale, y: still.y + (live.y + 60) * scale };
+	const colourAt = (x: number, y: number): Promise<number[]> =>
+		browser.evaluate(`(() => {
+			const canvas = document.querySelector(${JSON.stringify(PICTURE)});
+			const scale = canvas.width / ${DESKTOP.width};
+			const pen = canvas.getContext("2d");
+			return [...pen.getImageData(${live.x + x} * scale, ${live.y + y} * scale, 1, 1).data].slice(0, 3);
+		})()`);
+	const [red = 255, green = 0] = await colourAt(20, 20);
+	const [, , blue = 0] = await colourAt(150, 90);
+	for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+		await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: 1, clickCount: 1 });
+	await browser.wait(`document.querySelector(${JSON.stringify(NOTE)}) !== null`);
+
+	assert.match(await browser.text("[data-page-drawing] ul"), /^1 Clicked · button "Done"$/);
+	assert.ok(red < 30 && Math.abs(green - 128) < 12, "the widget's ground is green");
+	assert.ok(blue > 225, "the button stands where it was scrolled to");
 	assert.deepEqual(browser.errors.splice(0), []);
 });
 

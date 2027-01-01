@@ -27,7 +27,7 @@ function box(style: string, tag = "div"): HTMLElement {
 
 /** The colour the picture has at `x`, `y` of the page. */
 function colourAt(picture: HTMLCanvasElement, x: number, y: number): number[] {
-	const scale = picture.width / document.documentElement.clientWidth;
+	const scale = picture.width / window.innerWidth;
 	const pen = picture.getContext("2d");
 	assert.ok(pen);
 	return [...pen.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data].slice(0, 3);
@@ -175,7 +175,7 @@ describe("the named parts of a page", () => {
 			stage.append(wrapper);
 		});
 
-		const parts = namedParts(document);
+		const { parts } = namedParts(document);
 
 		const at = parts.findIndex(({ mark }) => mark === "data-test-rail-foot");
 		assert.deepEqual(parts.slice(at), [

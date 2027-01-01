@@ -1,24 +1,35 @@
 // A picture of the page, drawn by the browser itself from a copy of the page's own elements and styles. No permission is
 // asked and nothing outside the page can be in it. What a page may not read shows as an empty box: another site's frame,
-// an HTML widget among them, and a 3D drawing its program doesn't keep.
+// and a 3D drawing its program doesn't keep. Also runs inside a widget (`look-inside.ts`), so it imports nothing.
 
 const SVG = "http://www.w3.org/2000/svg";
 
 /**
- * The page as it shows in its window now, with `notShown` written on each box it can't look into. Fails when its styles
- * can't be read again, as with the server away.
+ * The page as it shows in its window now, with `notShown` written on each box it can't look into. `inside` gives the
+ * picture a frame's own page made of itself, as a data address, if it did. Fails when the page's styles can't be read
+ * again, as with the server away.
  */
-export async function pagePicture(notShown: string): Promise<HTMLCanvasElement> {
+export async function pagePicture(
+	notShown: string,
+	inside: (frame: HTMLIFrameElement) => Promise<string | undefined> = async () => undefined,
+): Promise<HTMLCanvasElement> {
 	const page = document.documentElement;
-	const width = page.clientWidth;
-	const height = page.clientHeight;
+	// The whole window, its own scroll bar included: a widget as wide as its frame.
+	const { innerWidth: width, innerHeight: height } = window;
 	// The page moves on while its styles are read, so what it shows is copied first.
-	const copy = copyOf(page);
+	const frames = new Map<HTMLIFrameElement, HTMLElement>();
+	const copy = copyOf(page, frames);
 	const sheets = [...document.styleSheets, ...document.adoptedStyleSheets].map((sheet) =>
 		styleText(sheet, { width, height }),
 	);
 	const styles = (await Promise.all(sheets)).join("\n");
 	await Promise.all([...copy.querySelectorAll("img")].map(holdPicture));
+	await Promise.all(
+		[...frames].map(async ([live, box]) => {
+			const picture = await inside(live);
+			if (picture !== undefined) box.replaceWith(standIn(live, picture));
+		}),
+	);
 
 	// A document of its own: the page's rules against styles written into it don't reach there.
 	const drawn = new Document();
@@ -35,7 +46,7 @@ export async function pagePicture(notShown: string): Promise<HTMLCanvasElement> 
 	const frame = drawn.createElementNS(SVG, "foreignObject");
 	frame.setAttribute("width", "100%");
 	frame.setAttribute("height", "100%");
-	setStyle(copy, { display: "block", width: `${width}px`, height: `${height}px` });
+	setStyle(copy, { display: "block", width: `${page.clientWidth}px`, height: `${page.clientHeight}px` });
 	frame.append(copy);
 	svg.append(style, frame);
 
@@ -48,32 +59,51 @@ export async function pagePicture(notShown: string): Promise<HTMLCanvasElement> 
 	canvas.height = Math.round(height * scale);
 	const pen = canvas.getContext("2d");
 	if (pen === null) throw new Error("This browser gave no canvas to draw on.");
-	pen.fillStyle = getComputedStyle(document.body).backgroundColor;
+	pen.fillStyle = backdrop();
 	pen.fillRect(0, 0, canvas.width, canvas.height);
 	pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
 	return canvas;
+}
+
+/** The colour behind everything on the page: its own, or the browser's where it sets none, as most widgets do. */
+function backdrop(): string {
+	const own = [document.body, document.documentElement]
+		.map((element) => getComputedStyle(element).backgroundColor)
+		.find((colour) => colour !== "rgba(0, 0, 0, 0)" && colour !== "transparent");
+	if (own !== undefined) return own;
+	const probe = document.createElement("span");
+	probe.style.backgroundColor = "Canvas";
+	document.body.append(probe);
+	const colour = getComputedStyle(probe).backgroundColor;
+	probe.remove();
+	return colour;
 }
 
 /** Sharper, or longer, than this only makes the picture bigger: models scale it down. */
 const SHARPEST = 2;
 const MOST_PIXELS = 2400;
 
-/** A copy of `page` with what only the live one has written into it: what is typed, drawn and scrolled to. */
-function copyOf(page: HTMLElement): HTMLElement {
+/**
+ * A copy of `page` with what only the live one has written into it: what is typed, drawn and scrolled to. Puts into
+ * `frames` the empty box each frame has in it.
+ */
+function copyOf(page: HTMLElement, frames: Map<HTMLIFrameElement, HTMLElement>): HTMLElement {
 	const copy = page.cloneNode(true) as HTMLElement;
-	writeState(page, copy);
+	writeState(page, copy, frames);
 	for (const element of copy.querySelectorAll("script, link, style, noscript, template, [data-ending-style]"))
 		element.remove();
 	return copy;
 }
 
-function writeState(live: Element, copy: Element): void {
+function writeState(live: Element, copy: Element, frames: Map<HTMLIFrameElement, HTMLElement>): void {
 	if (live instanceof HTMLCanvasElement) {
 		copy.replaceWith(standIn(live, drawingOf(live)));
 		return;
 	}
 	if (live instanceof HTMLIFrameElement || live instanceof HTMLVideoElement) {
-		copy.replaceWith(standIn(live, ""));
+		const box = standIn(live, "");
+		if (live instanceof HTMLIFrameElement) frames.set(live, box);
+		copy.replaceWith(box);
 		return;
 	}
 	if (live instanceof HTMLElement && live.shadowRoot !== null) {
@@ -100,7 +130,7 @@ function writeState(live: Element, copy: Element): void {
 		});
 	// By place, before any of them is replaced.
 	const copies = [...copy.children];
-	const scroll = live === document.documentElement ? undefined : scrollOf(live);
+	const scroll = scrollOf(live);
 	if (scroll !== undefined && copy instanceof HTMLElement) {
 		setStyle(copy, { overflow: "clip", ...scroll.bar });
 	}
@@ -109,20 +139,24 @@ function writeState(live: Element, copy: Element): void {
 		if (childCopy === undefined) continue;
 		if (scroll?.moved !== undefined && childCopy instanceof HTMLElement)
 			setStyle(childCopy, { translate: scroll.moved });
-		writeState(child, childCopy);
+		writeState(child, childCopy, frames);
 	}
 }
 
 /** How far `live` is scrolled, as a move of its content, and the room its scroll bar takes. Nothing if it can't scroll. */
 function scrollOf(live: Element): { readonly moved?: string; readonly bar: Record<string, string> } | undefined {
 	const style = getComputedStyle(live);
-	if (!/auto|scroll|hidden/.test(`${style.overflowX} ${style.overflowY}`) || !(live instanceof HTMLElement))
-		return undefined;
+	const isPage = live === document.documentElement;
+	if (!(live instanceof HTMLElement)) return undefined;
+	if (!isPage && !/auto|scroll|hidden/.test(`${style.overflowX} ${style.overflowY}`)) return undefined;
 	const { scrollLeft, scrollTop } = live;
+	const moved = scrollLeft === 0 && scrollTop === 0 ? {} : { moved: `${-scrollLeft}px ${-scrollTop}px` };
+	// The page's own bar is beside it, and not in its width.
+	if (isPage) return { ...moved, bar: {} };
 	const borders = Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.borderRightWidth);
 	const bar = live.offsetWidth - live.clientWidth - borders;
 	return {
-		...(scrollLeft === 0 && scrollTop === 0 ? {} : { moved: `${-scrollLeft}px ${-scrollTop}px` }),
+		...moved,
 		bar: bar >= 1 ? { "padding-right": `${Number.parseFloat(style.paddingRight) + bar}px` } : {},
 	};
 }
@@ -133,7 +167,11 @@ function standIn(live: HTMLElement, source: string): HTMLElement {
 	for (const { name, value } of live.attributes)
 		if (!["src", "srcdoc", "style"].includes(name)) box.setAttribute(name, value);
 	box.style.cssText = live.style.cssText;
-	setStyle(box, { width: `${live.offsetWidth}px`, height: `${live.offsetHeight}px` });
+	setStyle(box, {
+		"box-sizing": "border-box",
+		width: `${live.offsetWidth}px`,
+		height: `${live.offsetHeight}px`,
+	});
 	if (source !== "") {
 		box.setAttribute("src", source);
 		return box;
@@ -175,10 +213,7 @@ async function styleText(
 	sheet: CSSStyleSheet,
 	shownIn: { readonly width: number; readonly height: number },
 ): Promise<string> {
-	const written =
-		sheet.href === null
-			? [...sheet.cssRules].map(({ cssText }) => cssText).join("\n")
-			: await (await readAgain(sheet.href)).text();
+	const written = await writtenIn(sheet);
 	const settled = written.replace(/@media\s*([^{]+)\{/g, (_rule, condition: string) =>
 		matchMedia(condition.trim()).matches ? "@media all {" : "@media not all {",
 	);
@@ -195,6 +230,20 @@ async function styleText(
 			),
 	);
 	return held.reduce((text, [address, data]) => text.replaceAll(address, data ?? "data:,"), fonts);
+}
+
+/** The text of `sheet`. Nothing for one of another site that it doesn't let be read. */
+async function writtenIn(sheet: CSSStyleSheet): Promise<string> {
+	const { href, ownerNode } = sheet;
+	if (href === null) {
+		if (ownerNode instanceof HTMLStyleElement) return ownerNode.textContent ?? "";
+		return [...sheet.cssRules].map(({ cssText }) => cssText).join("\n");
+	}
+	if (new URL(href).origin === location.origin) return (await readAgain(href)).text();
+	return readAgain(href).then(
+		(answer) => answer.text(),
+		() => "",
+	);
 }
 
 /**

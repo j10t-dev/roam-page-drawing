@@ -1,25 +1,19 @@
 // What the page shows where, in words: every part of it that has a name people see, or one Roam's own markup gives it.
+// Also runs inside a widget (`look-inside.ts`), so it imports types alone.
 
-import { arr, int, nul, num, obj, type Static, str, union } from "@earendil-works/pi-roam/v1";
-
-/** A rectangle on the page, in CSS pixels from its top left corner. */
-export const Area = obj({ left: num(), top: num(), width: num(), height: num() });
-export type Area = Static<typeof Area>;
+import type { Area, Part } from "./part.ts";
 
 /**
- * A named part of the page: its name as people see it (`button "Settings"`, `""` without one), the attribute Roam's
- * markup marks it with (`data-coding-rail-foot`, `""` without one), where it is, and the named part around it, by its
- * place in the list.
+ * The named parts of `document` that can be seen in its window, each after the one around it, and the place in that list
+ * of each frame with a page of its own.
  */
-export const Part = obj({ name: str(), mark: str(), area: Area, within: union([int({ min: 0 }), nul()]) });
-export type Part = Static<typeof Part>;
-
-export const Parts = arr(Part);
-
-/** The named parts of `document` that can be seen in its window, each after the one around it. */
-export function namedParts(document: Document): Part[] {
+export function namedParts(document: Document): {
+	readonly parts: Part[];
+	readonly frames: ReadonlyMap<HTMLIFrameElement, number>;
+} {
 	const view = document.documentElement;
 	const parts: Part[] = [];
+	const frames = new Map<HTMLIFrameElement, number>();
 	const visit = (element: Element, seen: Area, within: number | null): void => {
 		const style = getComputedStyle(element);
 		// Drawn by its content alone, an element counts as not visible, yet its content is.
@@ -31,6 +25,7 @@ export function namedParts(document: Document): Part[] {
 			const name = nameOf(element);
 			const mark = markOf(element);
 			if (name !== "" || mark !== "") around = parts.push({ name, mark, area: rounded(area), within }) - 1;
+			if (element instanceof HTMLIFrameElement && around !== null && around !== within) frames.set(element, around);
 		}
 		// What lies outside a part that cuts off its content can't be seen.
 		const inside = style.display !== "contents" && style.overflow !== "visible" ? area : seen;
@@ -38,7 +33,41 @@ export function namedParts(document: Document): Part[] {
 		for (const child of element.children) visit(child, inside, around);
 	};
 	visit(document.body, { left: 0, top: 0, width: view.clientWidth, height: view.clientHeight }, null);
-	return parts;
+	return { parts, frames };
+}
+
+/**
+ * `parts` with what is inside the frame at place `frame`: the named parts of its own page, whose top left corner is at
+ * `corner` here. The frame itself is called `name` and marked `mark` from then on.
+ */
+export function withInside(
+	parts: readonly Part[],
+	{
+		frame,
+		corner,
+		name,
+		mark,
+		inside,
+	}: {
+		readonly frame: number;
+		readonly corner: { readonly left: number; readonly top: number };
+		readonly name: string;
+		readonly mark: string;
+		readonly inside: readonly Part[];
+	},
+): Part[] {
+	const outer = parts[frame];
+	if (outer === undefined) return [...parts];
+	const all = parts.with(frame, { ...outer, name, mark });
+	const places = new Map<number, number>();
+	for (const [index, part] of inside.entries()) {
+		const { left, top, width, height } = part.area;
+		const area = overlap(outer.area, { left: left + corner.left, top: top + corner.top, width, height });
+		if (area.width < 1 || area.height < 1) continue;
+		const around = part.within === null ? undefined : places.get(part.within);
+		places.set(index, all.push({ ...part, area: rounded(area), within: around ?? frame }) - 1);
+	}
+	return all;
 }
 
 /** The part of `one` that `other` covers; without width or height where they don't meet. */

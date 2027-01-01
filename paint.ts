@@ -2,7 +2,7 @@
 // the picture that is sent, so that a person sees exactly what goes.
 
 import { anchorOf, areaBetween, type Mark, noteSpot, type Point, WORDS_ROOM } from "./drawing.ts";
-import type { Area } from "./page-parts.ts";
+import type { Area } from "./part.ts";
 
 /** Told from Roam's own colours, light and dark, by its hue and its white edge. */
 const INK = "#e6007a";

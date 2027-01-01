@@ -21,7 +21,8 @@ import styles from "./draw-layer.module.css";
 import { DrawLayer } from "./draw-layer.tsx";
 import { Drawing, StillPage } from "./drawing.ts";
 import { messages } from "./messages.ts";
-import { namedParts } from "./page-parts.ts";
+import { LONGEST_LOOK_MS, type Look, LookInside, type OpenWidget, widgetIn } from "./open-widgets.tsx";
+import { namedParts, withInside } from "./page-parts.ts";
 import { pagePicture } from "./page-picture.ts";
 import { drawingPlugin } from "./plugin.ts";
 import { drawingWeb } from "./web-plugin.ts";
@@ -58,6 +59,7 @@ export function DrawButton(): ReactNode {
 	const [shown, setShown] = useState(false);
 	const [sentTo, setSentTo] = useState<string>();
 	const holding = useAction();
+	const [asked, setAsked] = useState<readonly AskedWidget[]>([]);
 	// Another tab may have held another page still since. And one with nothing on it is not worth an old page.
 	const waits = still !== null && drawing?.still === still.id && isBegun(drawing);
 
@@ -71,7 +73,17 @@ export function DrawButton(): ReactNode {
 		if (shown || holding.pending) return;
 		setSentTo(undefined);
 		if (waits) return setShown(true);
-		const held = await holding.run(() => holdStill(t("notShown")));
+		const held = await holding.run(() =>
+			holdStill(
+				t("notShown"),
+				(open) =>
+					new Promise((onLooked) => {
+						setAsked((others) => [...others, { open, onLooked }]);
+						setTimeout(() => onLooked(undefined), LONGEST_LOOK_MS);
+					}),
+			),
+		);
+		setAsked([]);
 		if (held.kind !== "done") return;
 		setStill(held.value);
 		setDrawing({
@@ -98,6 +110,10 @@ export function DrawButton(): ReactNode {
 	const said = sentTo !== undefined ? t("sentTo", sentTo) : holding.error && t("failed", holding.error);
 	return (
 		<>
+			{asked.map(({ open, onLooked }, index) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: they are only ever added, and gone together.
+				<LookInside key={index} notShown={t("notShown")} onLooked={onLooked} open={open} />
+			))}
 			<TitleBarItem id={drawingPlugin.id("button")}>
 				<span className={styles.button}>
 					{said ? <output className={styles.said}>{said}</output> : null}
@@ -151,13 +167,34 @@ function useOpenSession(): SessionId | undefined {
 	return hold.held.data.info.kind === SessionWorkspace.name ? sessionOf(workspace) : undefined;
 }
 
-async function holdStill(notShown: string): Promise<StillPage> {
+/** A widget being looked into, and who waits for what is there. */
+type AskedWidget = { readonly open: OpenWidget; readonly onLooked: (look: Look | undefined) => void };
+
+/** The page as it is now. `look` looks into a widget open on it. */
+async function holdStill(notShown: string, look: (open: OpenWidget) => Promise<Look | undefined>): Promise<StillPage> {
 	// A menu the button was pressed in closes first.
 	await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
-	const { clientWidth: width, clientHeight: height } = document.documentElement;
+	const { innerWidth: width, innerHeight: height } = window;
 	const address = `${location.pathname}${location.search}`;
 	// What is where, at the very moment the picture is of.
-	const parts = namedParts(document);
-	const picture = (await pagePicture(notShown)).toDataURL("image/png");
-	return { id: uuidv7(), address, width, height, picture, parts };
+	const { parts, frames } = namedParts(document);
+	const widgets = [...frames].flatMap(([frame, place]) => {
+		const open = widgetIn(frame);
+		if (open === undefined) return [];
+		const { left, top } = frame.getBoundingClientRect();
+		const corner = { left: left + frame.clientLeft, top: top + frame.clientTop };
+		return [{ open, place, corner, looked: look(open) }];
+	});
+	const canvas = await pagePicture(
+		notShown,
+		async (frame) => (await widgets.find(({ open }) => open.frame === frame)?.looked)?.picture,
+	);
+	let all = parts;
+	for (const { open, place, corner, looked } of widgets) {
+		const seen = await looked;
+		if (seen === undefined) continue;
+		const name = `widget "${seen.name}"`;
+		all = withInside(all, { frame: place, corner, name, mark: open.widget, inside: seen.parts });
+	}
+	return { id: uuidv7(), address, width, height, picture: canvas.toDataURL("image/png"), parts: all };
 }

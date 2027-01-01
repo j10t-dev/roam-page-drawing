@@ -44,11 +44,12 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 
 - **The picture** is drawn by your browser from a copy of the page's own elements and styles, in about half a second. Nothing asks for permission, and nothing outside the page can be in it. The browser's own screen capture was the other way: Firefox offers only whole windows or screens for it, and browsers on Android don't have it.
 - **The names** come from what screen readers use and from the `data-…` attributes Roam gives its parts, read at the same moment.
+- **Widgets:** a page may not look into one. So Roam is asked to run a little code in each open widget, as its agents can: the widget pictures itself and names its parts. Nothing in it is changed. What it answers is checked before it is used.
 - **Until you send it,** a drawing is kept in your browser alone. Sent, its picture is an attachment like any other, on the machine the session works on.
 
 ## Limits
 
-- **HTML widgets, other sites' frames and text being edited in a document show as a striped box** that says so. Their place still reaches the agent.
+- **Other sites' frames and text being edited in a document show as a striped box** that says so. So does a widget you may only look at, or one that doesn't answer within three seconds. Their place still reaches the agent.
 - A 3D drawing may be missing from the picture too.
 - The picture can differ from the page by a pixel here and there. Animations stand still at their end.
 - A session that works on no machine can't take a picture.
@@ -60,6 +61,7 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 ```sh
 npm install --ignore-scripts
 npm run format
+npm run build:look-inside   # after a change of what runs inside widgets
 npm run check
 npm test            # the two with a whole page need Chrome or Chromium
 npm run test:page   # needs Chrome or Chromium

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.0]
+
+### Added
+
+- HTML widgets are in the picture, and you can click a thing inside one. The agent reads the widget's name and id, and what you clicked in it. It works for widgets you may change; others stay a striped box.
+
 ## [0.4.0]
 
 ### Added

@@ -1,7 +1,8 @@
 // A drawing on a page that was held still: its marks, and the words an agent reads about them.
 
 import { arr, int, lit, nullable, num, obj, SessionId, type Static, str, union } from "@earendil-works/pi-roam/v1";
-import { Area, isContainer, isControl, overlap, type Part, Parts } from "./page-parts.ts";
+import { isContainer, isControl, overlap } from "./page-parts.ts";
+import { Area, type Part, Parts } from "./part.ts";
 
 /** How many marks one drawing takes. */
 export const MOST_MARKS = 30;
@@ -223,7 +224,7 @@ export function drawingMessage(
 		...(lines.length === 0
 			? []
 			: [
-					"My marks, by the number beside each. Places are in the page's pixels, from its top left corner. A `data-…` name is an attribute in the markup of Roam or one of its plugins: search their source for it to find the component.",
+					"My marks, by the number beside each. Places are in the page's pixels, from its top left corner. A `data-…` name is an attribute in the markup of Roam or one of its plugins: search their source for it to find the component. What stands so after a widget's name is its id.",
 					...lines,
 				]),
 	]

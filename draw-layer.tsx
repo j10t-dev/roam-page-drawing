@@ -35,8 +35,8 @@ import {
 	startedMark,
 } from "./drawing.ts";
 import { messages } from "./messages.ts";
-import type { Area } from "./page-parts.ts";
 import { drawnPicture, paint, paintPointedAt, paintUnsent, pngOf } from "./paint.ts";
+import type { Area } from "./part.ts";
 import { SendButton } from "./send-button.tsx";
 import { SessionChoice } from "./session-choice.tsx";
 

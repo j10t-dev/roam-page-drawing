@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { clickedThing, type Drawing, drawingMessage, type Mark, sentArea, shortPlace } from "../drawing.ts";
-import type { Part } from "../page-parts.ts";
+import { withInside } from "../page-parts.ts";
+import type { Part } from "../part.ts";
 
 const part = (
 	name: string,
@@ -47,7 +48,7 @@ describe("what an agent reads about a drawing", () => {
 			[
 				"A usage bar here.",
 				"The picture is a page of Pi Roam with my drawing on it. The page was 1000 × 800 px, at `/w/pi/work`.",
-				"My marks, by the number beside each. Places are in the page's pixels, from its top left corner. A `data-…` name is an attribute in the markup of Roam or one of its plugins: search their source for it to find the component.",
+				"My marks, by the number beside each. Places are in the page's pixels, from its top left corner. A `data-…` name is an attribute in the markup of Roam or one of its plugins: search their source for it to find the component. What stands so after a widget's name is its id.",
 				'1. A box, X 10 to 290, Y 720 to 745.\n   Inside: `data-coding-places`, in sidebar "Projects" (`data-coding-sidebar`).\n   Nearest: above link "Home" (`data-coding-pi-mark`).',
 			].join("\n\n"),
 		);
@@ -150,5 +151,29 @@ describe("the thing a click means", () => {
 
 	it("GIVEN a click beside every thing WHEN it is read THEN it means none", () => {
 		assert.equal(clickedThing({ x: 5000, y: 5000 }, PAGE.parts), undefined);
+	});
+});
+
+describe("what is inside a frame", () => {
+	it("GIVEN a widget's own parts, one scrolled out of it WHEN they are put in THEN they stand where the page shows them, and the other is left out", () => {
+		const page = [
+			part('sidebar "Projects"', "", [0, 0, 300, 800], null),
+			part('widget "The widget"', "data-x-frame", [400, 100, 200, 300], null),
+		];
+		const inside = [
+			part('line "Dig"', "", [10, 20, 180, 30], null),
+			part('button "Done"', "", [150, 25, 40, 20], 0),
+			part('line "Sow"', "", [10, 320, 180, 30], null),
+			part('button "Done"', "", [150, 325, 40, 20], 2),
+		];
+		assert.deepEqual(
+			withInside(page, { frame: 1, corner: { left: 400, top: 100 }, name: 'widget "Tracker"', mark: "w1", inside }),
+			[
+				page[0],
+				part('widget "Tracker"', "w1", [400, 100, 200, 300], null),
+				part('line "Dig"', "", [410, 120, 180, 30], 1),
+				part('button "Done"', "", [550, 125, 40, 20], 2),
+			],
+		);
 	});
 });
