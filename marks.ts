@@ -2,6 +2,7 @@
 // phone opens can use it too.
 
 import type { Mark, Point, StillPage } from "./drawing.ts";
+import { overlap } from "./page-parts.ts";
 import type { Area } from "./part.ts";
 
 /** How high a thing is before its number and its note go by the click, and its free room is more than the thing. */
@@ -76,6 +77,115 @@ export function anchorOf(mark: Mark): Area {
 
 /** The room the words drawn on the picture have at most, and that of one of their lines. */
 export const WORDS_ROOM = { width: 296, line: 20 };
+/** How far a mark's number reaches from its middle. */
+export const NUMBER_SIZE = 10;
+
+/** How wide a text is where it is painted. */
+export type WidthOf = (text: string) => number;
+
+/** The note on one mark as it is painted. It `isMoved` when there was no room where it belongs. */
+export type Note = { readonly box: Area; readonly lines: readonly string[]; readonly isMoved: boolean };
+
+/**
+ * The note on each of `marks`, in their order: where it belongs if that is free, else in the nearest spot where it covers
+ * no other note and no other mark's number. An earlier mark's note is placed first.
+ */
+export function placedNotes(
+	marks: readonly Mark[],
+	page: Pick<StillPage, "width" | "height">,
+	widthOf: WidthOf,
+): (Note | undefined)[] {
+	const taken: Area[] = marks.map((mark) => {
+		const { x, y } = numberSpot(mark);
+		return { left: x - NUMBER_SIZE, top: y - NUMBER_SIZE, width: 2 * NUMBER_SIZE, height: 2 * NUMBER_SIZE };
+	});
+	return marks.map((mark, index) => {
+		const text = mark.text.trim() === "" && mark.kind === "words" ? "…" : mark.text.trim();
+		if (text === "") return undefined;
+		const lines = noteLines(text, widthOf);
+		const size = {
+			width: Math.max(...lines.map(widthOf)) + 16,
+			height: lines.length * WORDS_ROOM.line + 10,
+		};
+		// Its own number stands at its corner.
+		const { box, isMoved } = freeBox(noteSpot(mark, page), size, { taken: taken.toSpliced(index, 1), page });
+		taken.push(box);
+		return { box, lines, isMoved };
+	});
+}
+
+/** `text` broken into lines no wider than a note. */
+export function noteLines(text: string, widthOf: WidthOf): string[] {
+	return text.split("\n").flatMap((written) => {
+		const broken = [""];
+		for (const word of written.split(" ")) {
+			const longer = `${broken.at(-1)} ${word}`.trim();
+			if (widthOf(longer) <= WORDS_ROOM.width - 16) broken[broken.length - 1] = longer;
+			else broken.push(word);
+		}
+		return broken;
+	});
+}
+
+/** Between a note that moved out of the way and what it moved for. */
+const GAP = 4;
+
+/** A box of `size` on `page`, at `wanted` or as near to it as is free of all that is `taken`. */
+function freeBox(
+	wanted: Point,
+	size: Pick<Area, "width" | "height">,
+	{ taken, page }: { readonly taken: readonly Area[]; readonly page: Pick<StillPage, "width" | "height"> },
+): { readonly box: Area; readonly isMoved: boolean } {
+	const clampedLeft = (left: number): number => Math.max(0, Math.min(left, page.width - size.width - 2));
+	const clampedTop = (top: number): number => Math.max(0, Math.min(top, page.height - size.height));
+	const isFree = (box: Area): boolean =>
+		taken.every((other) => {
+			const shared = overlap(box, other);
+			return shared.width <= 0 || shared.height <= 0;
+		});
+	const first = { left: clampedLeft(wanted.x), top: clampedTop(wanted.y), ...size };
+	if (isFree(first)) return { box: first, isMoved: false };
+	// A free spot nearest to the wanted one lines up with it or lies against something taken.
+	const lefts = [
+		first.left,
+		...taken.flatMap(({ left, width }) => [clampedLeft(left + width + GAP), clampedLeft(left - size.width - GAP)]),
+	];
+	const tops = [
+		first.top,
+		...taken.flatMap(({ top, height }) => [clampedTop(top + height + GAP), clampedTop(top - size.height - GAP)]),
+	];
+	let nearest = { box: first, away: Number.POSITIVE_INFINITY };
+	for (const left of lefts)
+		for (const top of tops) {
+			const away = Math.hypot(left - first.left, top - first.top);
+			const box = { left, top, ...size };
+			if (away < nearest.away && isFree(box)) nearest = { box, away };
+		}
+	// With no free spot left it stays where it belongs.
+	return { box: nearest.box, isMoved: nearest.away < Number.POSITIVE_INFINITY };
+}
+
+/** Where the number of `mark` goes: at the corner it starts from, kept on the page. */
+export function numberSpot(mark: Mark): Point {
+	const start = startOf(mark);
+	return { x: Math.max(NUMBER_SIZE + 2, start.x), y: Math.max(NUMBER_SIZE + 2, start.y) };
+}
+
+function startOf(mark: Mark): Point {
+	switch (mark.kind) {
+		case "thing":
+		case "box": {
+			const { left, top } = anchorOf(mark);
+			return { x: left, y: top };
+		}
+		case "arrow":
+			return mark.from;
+		case "line":
+			return mark.points[0] ?? { x: 0, y: 0 };
+		case "words":
+			return { x: mark.at.x - 4, y: mark.at.y - 4 };
+	}
+}
 
 /** Where the note on `mark` starts on the page: under it, inside where the page ends below it, or beside an arrow's end. */
 export function noteSpot(mark: Mark, page: Pick<StillPage, "height">): Point {

@@ -1,6 +1,6 @@
 // A picture of the page, drawn by the browser itself from a copy of the page's own elements and styles. No permission is
-// asked and nothing outside the page can be in it. What a page may not read shows as an empty box: another site's frame,
-// and a 3D drawing its program doesn't keep. Also runs inside a widget (`look-inside.ts`), so it imports nothing.
+// asked and nothing outside the page can be in it. What a page may not read shows as an empty box, such as another site's
+// frame. Also runs inside a widget (`look-inside.ts`), so it imports nothing.
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -17,9 +17,10 @@ export async function pagePicture(
 	// The whole window, its own scroll bar included: a widget as wide as its frame.
 	const { innerWidth: width, innerHeight: height } = window;
 	const shown = document.scrollingElement ?? page;
+	const redrawn = await drawnAnew(page);
 	// The page moves on while its styles are read, so what it shows is copied first.
 	const frames = new Map<HTMLIFrameElement, HTMLElement>();
-	const copy = copyOf(page, frames);
+	const copy = copyOf(page, { frames, redrawn });
 	const sheets = [...document.styleSheets, ...document.adoptedStyleSheets].map((sheet) =>
 		styleText(sheet, { width, height }),
 	);
@@ -123,25 +124,80 @@ const SHARPEST = 2;
 const MOST_PIXELS = 2400;
 
 /**
+ * What the canvases of `page` that read as empty show once they are drawn anew. A 3D program that doesn't keep its
+ * drawing can be read only until the browser has shown it, and draws again when its canvas changes size. So each is made
+ * a pixel lower, read right after the program has seen that, and given its size back.
+ */
+async function drawnAnew(page: HTMLElement): Promise<Map<HTMLCanvasElement, string>> {
+	const empty = [...page.querySelectorAll("canvas")].filter((canvas) => canvas.clientHeight > 1 && isEmpty(canvas));
+	return new Map(await Promise.all(empty.map(async (canvas) => [canvas, await drawingAtNewSize(canvas)] as const)));
+}
+
+function drawingAtNewSize(canvas: HTMLCanvasElement): Promise<string> {
+	const before = drawingOf(canvas);
+	const written = canvas.getAttribute("style");
+	return new Promise((resolve) => {
+		const read = (): void => {
+			clearTimeout(unseen);
+			// Made after the program's own observer, so called after it, with its drawing not yet shown and gone.
+			const drawing = isEmpty(canvas) ? before : drawingOf(canvas);
+			observer.disconnect();
+			if (written === null) canvas.removeAttribute("style");
+			else canvas.style.cssText = written;
+			resolve(drawing);
+		};
+		const observer = new ResizeObserver(read);
+		// A page in a tab nobody sees is told of no size.
+		const unseen = setTimeout(read, UNSEEN_MS);
+		setStyle(canvas, { "min-height": "0", "max-height": `${canvas.clientHeight - 1}px` });
+		observer.observe(canvas);
+	});
+}
+
+const UNSEEN_MS = 500;
+
+/** Whether every dot of `canvas` is alike and without colour: as one nothing was drawn on, or a 3D drawing once shown. */
+function isEmpty(canvas: HTMLCanvasElement): boolean {
+	const small = document.createElement("canvas");
+	small.width = small.height = 32;
+	const pen = small.getContext("2d", { willReadFrequently: true });
+	if (pen === null || canvas.width === 0 || canvas.height === 0) return false;
+	pen.drawImage(canvas, 0, 0, small.width, small.height);
+	try {
+		const { data } = pen.getImageData(0, 0, small.width, small.height);
+		return data.every((value, at) => value === (at % 4 === 3 ? data[3] : 0));
+	} catch {
+		// It shows another site's picture, which a page may show but not read.
+		return false;
+	}
+}
+
+/** What only the live page knows and a copy doesn't: the empty box for each frame, and the canvases read anew. */
+type Live = {
+	readonly frames: Map<HTMLIFrameElement, HTMLElement>;
+	readonly redrawn: ReadonlyMap<HTMLCanvasElement, string>;
+};
+
+/**
  * A copy of `page` with what only the live one has written into it: what is typed, drawn and scrolled to. Puts into
  * `frames` the empty box each frame has in it.
  */
-function copyOf(page: HTMLElement, frames: Map<HTMLIFrameElement, HTMLElement>): HTMLElement {
+function copyOf(page: HTMLElement, live: Live): HTMLElement {
 	const copy = page.cloneNode(true) as HTMLElement;
-	writeState(page, copy, frames);
+	writeState(page, copy, live);
 	for (const element of copy.querySelectorAll("script, link, style, noscript, template, [data-ending-style]"))
 		element.remove();
 	return copy;
 }
 
-function writeState(live: Element, copy: Element, frames: Map<HTMLIFrameElement, HTMLElement>): void {
+function writeState(live: Element, copy: Element, known: Live): void {
 	if (live instanceof HTMLCanvasElement) {
-		copy.replaceWith(standIn(live, drawingOf(live)));
+		copy.replaceWith(standIn(live, known.redrawn.get(live) ?? drawingOf(live)));
 		return;
 	}
 	if (live instanceof HTMLIFrameElement || live instanceof HTMLVideoElement) {
 		const box = standIn(live, "");
-		if (live instanceof HTMLIFrameElement) frames.set(live, box);
+		if (live instanceof HTMLIFrameElement) known.frames.set(live, box);
 		copy.replaceWith(box);
 		return;
 	}
@@ -184,7 +240,7 @@ function writeState(live: Element, copy: Element, frames: Map<HTMLIFrameElement,
 		if (childCopy === undefined) continue;
 		if (scroll?.moved !== undefined && childCopy instanceof HTMLElement)
 			setStyle(childCopy, { translate: scroll.moved });
-		writeState(child, childCopy, frames);
+		writeState(child, childCopy, known);
 	}
 }
 

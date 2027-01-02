@@ -178,6 +178,41 @@ describe("the picture of a page", () => {
 		assert.ok((colourAt(picture, 250, 50)[0] ?? 255) < 170);
 		assert.deepEqual(colourAt(picture, 450, 50), RED);
 	});
+	it("GIVEN a 3D drawing its program doesn't keep WHEN the page is pictured THEN the drawing is in it and its canvas is styled as before", async () => {
+		const style = "position: absolute; left: 0; top: 0; width: 100px; height: 100px";
+		const canvas = box(style, "canvas") as HTMLCanvasElement;
+		await shown((stage) => {
+			stage.append(canvas);
+			const drawing = canvas.getContext("webgl2");
+			assert.ok(drawing);
+			// As a 3D viewer draws: only when something changed, here its size.
+			new ResizeObserver(() => {
+				drawing.clearColor(0, 128 / 255, 0, 1);
+				drawing.clear(drawing.COLOR_BUFFER_BIT);
+			}).observe(canvas);
+		});
+		await new Promise((painted) => setTimeout(painted, 200));
+		const written = canvas.getAttribute("style");
+
+		const picture = await pagePicture("█████");
+
+		assert.deepEqual(colourAt(picture, 50, 50), GREEN);
+		assert.equal(canvas.getAttribute("style"), written);
+	});
+
+	it("GIVEN a blank canvas that nothing draws on WHEN the page is pictured THEN it shows what is behind it", async () => {
+		await shown((stage) => {
+			stage.append(
+				box("position: absolute; left: 0; top: 0; width: 100px; height: 100px; background: red"),
+				box("position: absolute; left: 0; top: 0; width: 100px; height: 100px", "canvas"),
+				box("display: none", "canvas"),
+			);
+		});
+
+		const picture = await pagePicture("█████");
+
+		assert.deepEqual(colourAt(picture, 50, 50), RED);
+	});
 });
 
 describe("the named parts of a page", () => {

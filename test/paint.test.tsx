@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import type { Mark } from "../drawing.ts";
 import { paint, paintUnsent } from "../paint.ts";
 
 it("GIVEN a canvas smaller than the page WHEN a part at its far corner is sent THEN only that part stays bright", async () => {
@@ -20,4 +21,23 @@ it("GIVEN a canvas smaller than the page WHEN a part at its far corner is sent T
 	assert.equal(brightness(300, 150), 255);
 	assert.ok(brightness(100, 50) < 200);
 	assert.ok(brightness(380, 50) < 200);
+});
+
+it("GIVEN two notes that start at nearly the same spot WHEN the marks are painted THEN neither covers the other", async () => {
+	await componentPage({ as: "owner" });
+	const page = Object.assign(document.createElement("canvas"), { width: 800, height: 600 });
+	const pen = Object.assign(document.createElement("canvas"), { width: 800, height: 600 }).getContext("2d");
+	assert.ok(pen);
+	const first: Mark = { kind: "words", at: { x: 100, y: 100 }, text: "The first of two notes that are close" };
+	const second: Mark = { kind: "words", at: { x: 106, y: 104 }, text: "The second of two notes that are close" };
+
+	/** How many dots of the canvas are in the ink of marks. */
+	const inked = (marks: readonly Mark[]): number => {
+		paint(pen, { page, width: 800, marks });
+		const { data } = pen.getImageData(0, 0, 800, 600);
+		return data.filter((red, at) => at % 4 === 0 && red === 230 && data[at + 1] === 0 && data[at + 2] === 122).length;
+	};
+
+	const apart = inked([first]) + inked([second]);
+	assert.ok(inked([first, second]) > 0.9 * apart);
 });

@@ -2,7 +2,7 @@
 
 import { arr, int, lit, nullable, num, obj, SessionId, type Static, str, union } from "@earendil-works/pi-roam/v1";
 import type { SentNotes } from "./contract.ts";
-import { areaBetween, areaOf, LARGE, noteSpot, WORDS_ROOM } from "./marks.ts";
+import { areaBetween, areaOf, LARGE, placedNotes, type WidthOf } from "./marks.ts";
 import { isContainer, isControl, isLine, overlap } from "./page-parts.ts";
 import { Area, type Part, Parts } from "./part.ts";
 
@@ -112,36 +112,31 @@ function partOf(around: readonly Part[]): string {
 const ROOM = 160;
 /** What a mark's line, and the number beside it, take up around it. */
 const LINE_ROOM = 12;
-/** The part of `page` the picture shows. No mark is ever left out of it. */
+/** For where nothing measures text, as in a test: wider than most letters are. */
+const roughWidth: WidthOf = (text) => 9 * text.length;
+
+/** The part of `page` the picture shows. No mark is ever left out of it, nor a note as `widthOf` makes it. */
 export function sentArea(
 	{ marks, shows }: Pick<Drawing, "marks" | "shows">,
 	page: Pick<StillPage, "width" | "height">,
+	widthOf: WidthOf = roughWidth,
 ): Area {
 	const all = { left: 0, top: 0, width: page.width, height: page.height };
 	if (shows === "page" || (shows === "marks" && marks.length === 0)) return all;
 	const room = shows === "marks" ? ROOM : LINE_ROOM;
-	const drawn = marks
-		.flatMap((mark) => (mark.text.trim() === "" ? [areaOf(mark)] : [areaOf(mark), noteArea(mark, page)]))
-		.map(({ left, top, width, height }) => ({
-			left: left - room,
-			top: top - room,
-			width: width + 2 * room,
-			height: height + 2 * room,
-		}));
+	const notes = placedNotes(marks, page, widthOf).flatMap((note) => note?.box ?? []);
+	const drawn = [...marks.map(areaOf), ...notes].map(({ left, top, width, height }) => ({
+		left: left - room,
+		top: top - room,
+		width: width + 2 * room,
+		height: height + 2 * room,
+	}));
 	const areas = shows === "marks" ? drawn : [shows, ...drawn];
 	const left = Math.min(...areas.map((area) => area.left));
 	const top = Math.min(...areas.map((area) => area.top));
 	const right = Math.max(...areas.map((area) => area.left + area.width));
 	const bottom = Math.max(...areas.map((area) => area.top + area.height));
 	return overlap(all, { left, top, width: right - left, height: bottom - top });
-}
-
-/** The most room the note on `mark` can take: how wide letters are is only known where they are painted. */
-function noteArea(mark: Mark, page: Pick<StillPage, "width" | "height">): Area {
-	const { x, y } = noteSpot(mark, page);
-	const lines = mark.text.split("\n").reduce((count, line) => count + Math.ceil((line.length + 1) / 20), 0);
-	const left = Math.max(0, Math.min(x, page.width - WORDS_ROOM.width));
-	return { left, top: y, width: WORDS_ROOM.width, height: lines * WORDS_ROOM.line };
 }
 
 /** The shortest words for where `mark` is: the named part right around it, or the nearest one. */
@@ -164,8 +159,9 @@ export function listedNotes(marks: readonly Mark[], parts: readonly Part[]): Sen
 export function drawingMessage(
 	{ marks, shows }: Pick<Drawing, "marks" | "shows">,
 	{ address, width, height, parts }: Omit<StillPage, "id" | "picture">,
+	widthOf?: WidthOf,
 ): string {
-	const sent = sentArea({ marks, shows }, { width, height });
+	const sent = sentArea({ marks, shows }, { width, height }, widthOf);
 	const isWhole = sent.width === width && sent.height === height;
 	// What is open on a page is in the address too: a file's path, in the piece that starts with this.
 	const shownAddress = isWhole ? address : (address.split("/-/")[0] ?? "");

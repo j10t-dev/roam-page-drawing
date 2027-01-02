@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0]
+
+### Fixed
+
+- A 3D drawing, such as the one in a 3D view, was missing from the picture.
+- A long note on the picture could cover another mark's note or number. Notes now move out of each other's way.
+- On a photo, closing without **Use in message** dropped what was drawn. It is there when the photo is opened again.
+
 ## [0.9.2]
 
 ### Added

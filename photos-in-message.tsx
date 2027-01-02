@@ -4,15 +4,23 @@
 import { Composer } from "@earendil-works/elanor-react";
 import { checkValue, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MentionPart } from "@earendil-works/pi-roam/v1/mentions";
-import { createPortal, DrawIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { createPortal, DrawIcon, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import type { MentionChip } from "@earendil-works/pi-roam/v1/web/mentions";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import styles from "./draw-layer.module.css";
+import type { Mark } from "./drawing.ts";
 import { FileMention, type FileOnMachine } from "./file-mention.ts";
 import { messages } from "./messages.ts";
 import { PhotoLayer } from "./photo-layer.tsx";
 import { usePhoto } from "./use-photo.ts";
+import { drawingWeb } from "./web-plugin.ts";
+
+/**
+ * What was drawn on a photo and not used yet, for as long as the page is open. Kept apart from its button: Roam builds the
+ * message box anew when the window changes between wide and narrow.
+ */
+const DrawnSlot = drawingWeb.pageSlot<readonly Mark[]>("drawn-on-photo", { initial: [] });
 
 /** What stands in a message besides words; of these only mentions have a type. */
 type Chip = { readonly id: string; readonly label: string; readonly type?: string };
@@ -59,6 +67,7 @@ function PhotoButton({
 	const { t } = useMessages(messages);
 	const { photo, files } = usePhoto(workspace, file);
 	const [open, setOpen] = useState(false);
+	const [drawn, setDrawn] = usePageSlot(DrawnSlot, JSON.stringify([file.machine, file.path]));
 	const small = useRef<HTMLCanvasElement>(null);
 	useEffect(() => {
 		const pen = small.current?.getContext("2d");
@@ -87,9 +96,14 @@ function PhotoButton({
 				? null
 				: createPortal(
 						<PhotoLayer
+							drawn={drawn}
 							name={name}
 							onClose={() => setOpen(false)}
-							onUse={onUse}
+							onDraw={setDrawn}
+							onUse={(marked) => {
+								setDrawn([]);
+								onUse(marked);
+							}}
 							photo={photo}
 							to={{ files, machine: file.machine }}
 						/>,

@@ -38,7 +38,7 @@ try {
 		{
 			cwd: copy,
 			stdio: "inherit",
-			env: process.env,
+			env: { CHROMIUM_BIN: join(copy, "scripts", "chromium-with-webgl.sh"), ...process.env },
 		},
 	);
 	process.exitCode = status ?? 1;

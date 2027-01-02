@@ -29,7 +29,7 @@ Your message in the chat lists your notes by their numbers, with "0 of 3 done" a
 
 ## On a photo
 
-A photo in the message you are writing shows small beside **Send**, with **Draw**. Press it and the photo opens large. Go around what you mean, point an arrow at it or put words on it; on a phone one finger draws and two zoom. **Use in message** puts the marked photo in the message in place of the plain one, as a file of its own. The plain file stays as it was.
+A photo in the message you are writing shows small beside **Send**, with **Draw**. Press it and the photo opens large. Go around what you mean, point an arrow at it or put words on it; on a phone one finger draws and two zoom. **Use in message** puts the marked photo in the message in place of the plain one, as a file of its own. The plain file stays as it was. Close without it, and what you drew is there when you open the photo again.
 
 ![A phone: a message with a small photo and Draw beside Send, and the photo opened with a pink circle around a crack and the words "splits here"](docs/photo.png)
 
@@ -54,6 +54,8 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 
 - **The picture** is drawn by your browser from a copy of the page's own elements and styles, in about half a second. Nothing asks for permission, and nothing outside the page can be in it. The browser's own screen capture was the other way: Firefox offers only whole windows or screens for it, and browsers on Android don't have it.
 - **The names** come from what screen readers use and from the `data-…` attributes Roam gives its parts, read at the same moment.
+- **Notes** on the picture never cover each other or another mark's number. One that has to move away from its mark is tied to its number by a dashed line.
+- **3D drawings** can often be read only at the moment they are made. So a canvas that reads as empty is made a pixel lower for a moment, read as its program draws it anew, and given its size back.
 - **Widgets:** a page may not look into one. So Roam is asked to run a little code in each open widget, as its agents can: the widget pictures itself and names its parts. Nothing in it is changed. What it answers is checked before it is used.
 - **Ticks** are kept on Pi's server with the session, and go with it. Only the agents of the session you sent the notes to can tick them off.
 - **Until you send it,** a drawing is kept in your browser alone. Sent, its picture is an attachment like any other, on the machine the session works on.
@@ -61,11 +63,12 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 ## Limits
 
 - **Other sites' frames and text being edited in a document show as a striped box** that says so. So does a widget you may only look at, or one that doesn't answer within three seconds. Their place still reaches the agent.
-- A 3D drawing may be missing from the picture too.
+- A 3D drawing is missing from the picture if its program doesn't draw again when its canvas changes size, and isn't drawing all the time. The 3D view of `j10t.viewer-3d` does.
+- With more notes than there is room for, one lies on another.
 - The picture can differ from the page by a pixel here and there. Animations stand still at their end.
 - A session that works on no machine can't take a picture.
 - In a new chat you can draw on a photo once the first message is sent: before that, Roam has not put the photo on a machine yet.
-- On a photo, closing without **Use in message** drops what you drew. Photos are JPEG, PNG and WebP files; the marked one is a JPEG of at most 4096 pixels.
+- What you drew on a photo and didn't use is kept until you reload or close the page. Photos are JPEG, PNG and WebP files; the marked one is a JPEG of at most 4096 pixels.
 - The list of sessions holds the first page of them, by when they were last used.
 - A tick is the agent's word. It is told to check first, but nothing checks for it.
 - Messages sent before version 0.6 have no list.
@@ -82,7 +85,7 @@ npm install --ignore-scripts
 npm run format
 npm run build:look-inside   # after a change of what runs inside widgets
 npm run check
-npm test            # the two with a whole page need Chrome or Chromium
+npm test            # some need Chrome or Chromium
 npm run test:page   # needs Chrome or Chromium
 git config core.hooksPath scripts/hooks   # once: a push then runs the check and the tests, and stops if one fails
 ```

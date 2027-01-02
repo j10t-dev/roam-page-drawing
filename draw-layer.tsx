@@ -8,7 +8,7 @@ import styles from "./draw-layer.module.css";
 import { type Drawing, drawingMessage, listedNotes, type Mark, type StillPage, sentArea } from "./drawing.ts";
 import { isBlank } from "./marks.ts";
 import { messages } from "./messages.ts";
-import { drawnPicture, fileOf } from "./paint.ts";
+import { drawnPicture, fileOf, widthOfWords } from "./paint.ts";
 import type { Area } from "./part.ts";
 import { isEnter, MarkList, PictureStage, type Tool } from "./picture-stage.tsx";
 import { SendButton } from "./send-button.tsx";
@@ -44,7 +44,7 @@ export function DrawLayer({
 	// Words left blank are there only while they are being written: a reload may have left some.
 	const marks = drawing.marks.filter((mark, index) => index === writing || !isBlank(mark));
 
-	const sent = sentArea({ marks, shows }, still);
+	const sent = sentArea({ marks, shows }, still, widthOfWords);
 
 	useEffect(() => dialog.current?.showModal(), []);
 	const onMarks = (next: Mark[]): void => onChange({ marks: next });
@@ -170,7 +170,7 @@ export function DrawLayer({
 						<SendButton
 							button={sendButton}
 							key={session}
-							details={() => drawingMessage({ marks, shows }, still)}
+							details={() => drawingMessage({ marks, shows }, still, widthOfWords)}
 							notes={listedNotes(marks, still.parts)}
 							sentence={sentence}
 							onSending={setSending}

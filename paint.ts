@@ -2,7 +2,16 @@
 // the picture that is sent, so that a person sees exactly what goes.
 
 import type { Mark, Point } from "./drawing.ts";
-import { anchorOf, areaBetween, noteSpot, WORDS_ROOM } from "./marks.ts";
+import {
+	areaBetween,
+	type Note,
+	NUMBER_SIZE,
+	noteLines,
+	noteSpot,
+	numberSpot,
+	placedNotes,
+	WORDS_ROOM,
+} from "./marks.ts";
 import type { Area } from "./part.ts";
 
 /** Told from Roam's own colours, light and dark, by its hue and its white edge. */
@@ -23,21 +32,24 @@ export function paint(
 	pen.drawImage(page, 0, 0, canvas.width, canvas.height);
 	const scale = canvas.width / width;
 	pen.setTransform(scale, 0, 0, scale, 0, 0);
+	// The lines of all marks, then all notes, then all numbers: what is read lies on top.
+	for (const mark of marks) paintLines(pen, mark);
+	const notes = placedNotes(marks, { width, height: Math.round(canvas.height / scale) }, widthOfWords);
 	for (const [index, mark] of marks.entries()) {
-		paintMark(pen, mark, { width, height: canvas.height / scale });
-		paintNumber(pen, mark, index + 1);
+		const note = notes[index];
+		if (note?.isMoved) paintTie(pen, numberSpot(mark), note);
 	}
+	for (const note of notes) if (note !== undefined) paintBox(pen, note.lines, note.box);
+	for (const [index, mark] of marks.entries()) paintNumber(pen, mark, index + 1);
 }
 
-/** Paints `mark` and its words on `page`, on the page's own scale. */
+/** Paints `mark` and its words on `page`, on the page's own scale. For a photo, where marks have no numbers. */
 export function paintMark(
 	pen: CanvasRenderingContext2D,
 	mark: Mark,
 	page: { readonly width: number; readonly height: number },
 ): void {
-	pen.lineCap = "round";
-	pen.lineJoin = "round";
-	if (mark.kind !== "words") stroke(pen, linesOf(mark));
+	paintLines(pen, mark);
 	const note = mark.text.trim() === "" && mark.kind === "words" ? "…" : mark.text.trim();
 	if (note !== "") paintWords(pen, note, noteSpot(mark, page), page.width);
 }
@@ -101,6 +113,31 @@ export async function fileOf(canvas: HTMLCanvasElement, type: "image/png" | "ima
 	return file;
 }
 
+function paintLines(pen: CanvasRenderingContext2D, mark: Mark): void {
+	pen.lineCap = "round";
+	pen.lineJoin = "round";
+	if (mark.kind !== "words") stroke(pen, linesOf(mark));
+}
+
+/** A thin dashed line from a number to its note, which had to move away from it: not one a person drew. */
+function paintTie(pen: CanvasRenderingContext2D, from: Point, { box }: Note): void {
+	const path = new Path2D();
+	path.moveTo(from.x, from.y);
+	path.lineTo(
+		Math.max(box.left, Math.min(from.x, box.left + box.width)),
+		Math.max(box.top, Math.min(from.y, box.top + box.height)),
+	);
+	pen.lineCap = "butt";
+	pen.strokeStyle = EDGE;
+	pen.lineWidth = 3;
+	pen.stroke(path);
+	pen.strokeStyle = INK;
+	pen.lineWidth = 2;
+	pen.setLineDash([4, 4]);
+	pen.stroke(path);
+	pen.setLineDash([]);
+}
+
 /** Strokes `path` with a white edge, so that it shows on any page. */
 function stroke(pen: CanvasRenderingContext2D, path: Path2D): void {
 	pen.strokeStyle = EDGE;
@@ -142,24 +179,32 @@ function linesOf(mark: Exclude<Mark, { readonly kind: "words" }>): Path2D {
 }
 
 const LINE_HEIGHT = WORDS_ROOM.line;
-const WIDEST_WORDS = WORDS_ROOM.width - 16;
+
+let measure: CanvasRenderingContext2D | undefined;
+
+/** How wide `text` is as `paint` writes it, on the page's own scale. */
+export function widthOfWords(text: string): number {
+	measure ??= canvasOf(1, 1);
+	measure.font = wordsFont();
+	return measure.measureText(text).width;
+}
+
+function wordsFont(): string {
+	return `600 15px ${getComputedStyle(document.body).fontFamily}`;
+}
 
 /** `text` in a box whose top left corner is at `at`, or further left where the page ends, broken into lines. */
 function paintWords(pen: CanvasRenderingContext2D, text: string, at: Point, pageWidth: number): void {
-	pen.font = `600 15px ${getComputedStyle(document.body).fontFamily}`;
-	const lines = text.split("\n").flatMap((written) => {
-		const broken = [""];
-		for (const word of written.split(" ")) {
-			const longer = `${broken.at(-1)} ${word}`.trim();
-			if (pen.measureText(longer).width <= WIDEST_WORDS) broken[broken.length - 1] = longer;
-			else broken.push(word);
-		}
-		return broken;
-	});
-	const width = Math.max(...lines.map((line) => pen.measureText(line).width)) + 16;
+	const lines = noteLines(text, widthOfWords);
+	const width = Math.max(...lines.map(widthOfWords)) + 16;
 	const left = Math.max(0, Math.min(at.x, pageWidth - width - 2));
+	paintBox(pen, lines, { left, top: at.y, width, height: lines.length * LINE_HEIGHT + 10 });
+}
+
+function paintBox(pen: CanvasRenderingContext2D, lines: readonly string[], { left, top, width, height }: Area): void {
+	pen.font = wordsFont();
 	const box = new Path2D();
-	box.roundRect(left, at.y, width, lines.length * LINE_HEIGHT + 10, 4);
+	box.roundRect(left, top, width, height, 4);
 	pen.strokeStyle = EDGE;
 	pen.lineWidth = 3;
 	pen.stroke(box);
@@ -168,16 +213,12 @@ function paintWords(pen: CanvasRenderingContext2D, text: string, at: Point, page
 	pen.fillStyle = EDGE;
 	pen.textAlign = "left";
 	pen.textBaseline = "middle";
-	for (const [index, line] of lines.entries()) pen.fillText(line, left + 8, at.y + 5 + (index + 0.5) * LINE_HEIGHT);
+	for (const [index, line] of lines.entries()) pen.fillText(line, left + 8, top + 5 + (index + 0.5) * LINE_HEIGHT);
 }
 
-const NUMBER_SIZE = 10;
-
-/** Its number, at the corner a mark starts from, kept on the page. */
+/** The number of `mark` in its dot. */
 function paintNumber(pen: CanvasRenderingContext2D, mark: Mark, number: number): void {
-	const start = startOf(mark);
-	const x = Math.max(NUMBER_SIZE + 2, start.x);
-	const y = Math.max(NUMBER_SIZE + 2, start.y);
+	const { x, y } = numberSpot(mark);
 	const dot = new Path2D();
 	dot.arc(x, y, NUMBER_SIZE, 0, 2 * Math.PI);
 	pen.fillStyle = EDGE;
@@ -190,20 +231,4 @@ function paintNumber(pen: CanvasRenderingContext2D, mark: Mark, number: number):
 	pen.textAlign = "center";
 	pen.textBaseline = "middle";
 	pen.fillText(String(number), x, y + 0.5);
-}
-
-function startOf(mark: Mark): Point {
-	switch (mark.kind) {
-		case "thing":
-		case "box": {
-			const { left, top } = anchorOf(mark);
-			return { x: left, y: top };
-		}
-		case "arrow":
-			return mark.from;
-		case "line":
-			return mark.points[0] ?? { x: 0, y: 0 };
-		case "words":
-			return { x: mark.at.x - 4, y: mark.at.y - 4 };
-	}
 }

@@ -115,6 +115,41 @@ it("GIVEN Roam open on a phone and a photo in the message WHEN fingers zoom, cir
 	assert.deepEqual(browser.errors.splice(0), []);
 });
 
+it("GIVEN a photo drawn on WHEN it is closed without using it and opened again THEN what was drawn is there, also words not put down yet", async () => {
+	const { browser } = page;
+	await browser.size(DESKTOP);
+	await writeFile(join(folder, "shed.png"), await greenPhoto());
+	await attach("shed.png");
+	const draw = `[data-photo-drawing-button][aria-label="Draw on shed.png"]`;
+	const close = `[data-photo-drawing] button[aria-label="Close, and keep the plain photo"]`;
+	const open = async (): Promise<void> => {
+		await browser.click(draw);
+		await browser.settled(PHOTO);
+	};
+	await browser.settled(draw);
+	await open();
+	const { x, y } = await browser.box(PHOTO);
+	await browser.drag(PHOTO, x + 400, y + 100);
+	await browser.click("[data-photo-drawing] [role=group] button:nth-child(3)");
+	await browser.click(PHOTO);
+	await browser.type("[data-photo-drawing] input", "this door");
+	await browser.click(close);
+	await browser.wait(`document.querySelector("[data-photo-drawing]") === null`);
+
+	// A narrow window has its message box built anew.
+	await browser.size(PHONE);
+	await browser.settled(draw);
+	await open();
+
+	assert.equal(await browser.evaluate(`document.querySelector("${USE}").disabled`), false);
+	await browser.click("[data-photo-drawing-back]");
+	assert.equal(await browser.evaluate(`document.querySelector("${USE}").disabled`), false);
+	await browser.click(USE);
+	await browser.wait(`document.querySelector("[data-photo-drawing]") === null`);
+	assert.ok((await lookedAt(await uploaded("shed (marked).jpg"))).pink > 100);
+	assert.deepEqual(browser.errors.splice(0), []);
+});
+
 type Spot = readonly [number, number];
 
 /** Moves as many fingers as each of `steps` has spots, from the first step to the last, and lifts them. */

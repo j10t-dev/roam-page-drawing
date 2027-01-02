@@ -3,25 +3,33 @@
 import { Button, IconButton, Input, SegmentedControl } from "@earendil-works/elanor-react";
 import type { MentionPart } from "@earendil-works/pi-roam/v1/mentions";
 import { CloseIcon, ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, type SyntheticEvent, useEffect, useRef, useState } from "react";
+import { type ReactNode, type SyntheticEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type AttachTo, attachPicture } from "./attach-picture.ts";
 import styles from "./draw-layer.module.css";
+import type { Mark } from "./drawing.ts";
 import { messages } from "./messages.ts";
 import { markedName, PAD_TOOLS, type PadTool, type PhotoPad, photoPad } from "./photo-pad.ts";
 
 /** What a tool is called on a photo: a line by hand is what goes around something. */
 const TOOL_NAMES = { line: "circle", arrow: "arrow", words: "words" } as const;
 
-/** `photo`, called `name`. `onUse` gets the marked one, attached by `to` as a file of its own. */
+/**
+ * `photo`, called `name`, with the marks `drawn` on it. `onDraw` gets them each time one was made or taken back. `onUse`
+ * gets the marked photo, attached by `to` as a file of its own.
+ */
 export function PhotoLayer({
 	photo,
 	name,
+	drawn,
+	onDraw,
 	to,
 	onUse,
 	onClose,
 }: {
 	readonly photo: HTMLImageElement;
 	readonly name: string;
+	readonly drawn: readonly Mark[];
+	readonly onDraw: (marks: readonly Mark[]) => void;
 	readonly to: AttachTo;
 	readonly onUse: (marked: MentionPart) => void;
 	readonly onClose: () => void;
@@ -31,7 +39,9 @@ export function PhotoLayer({
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [pad, setPad] = useState<PhotoPad>();
 	const [tool, setTool] = useState<PadTool>("line");
-	const [count, setCount] = useState(0);
+	const [count, setCount] = useState(drawn.length);
+	const drawnBefore = useEffectEvent(() => drawn);
+	const keep = useEffectEvent(onDraw);
 	const [words, setWords] = useState<string>();
 	const using = useAction();
 
@@ -39,8 +49,11 @@ export function PhotoLayer({
 		dialog.current?.showModal();
 		if (canvas.current === null) return;
 		const made = photoPad(canvas.current, photo, {
-			marks: [],
-			onChange: (marks) => setCount(marks.length),
+			marks: drawnBefore(),
+			onChange: (marks) => {
+				keep(marks);
+				setCount(marks.length);
+			},
 			onWords: () => setWords((written) => written ?? ""),
 		});
 		setPad(made);
@@ -55,6 +68,11 @@ export function PhotoLayer({
 	const write = (text: string): void => {
 		pad?.write(text);
 		setWords(undefined);
+	};
+	/** What was drawn stays, and what stands in the field is part of it. */
+	const close = (): void => {
+		if (words !== undefined) write(words);
+		onClose();
 	};
 	const use = async (): Promise<void> => {
 		if (pad === undefined) return;
@@ -73,7 +91,7 @@ export function PhotoLayer({
 			onCancel={(event) => {
 				event.preventDefault();
 				if (words !== undefined) write("");
-				else if (!using.pending) onClose();
+				else if (!using.pending) close();
 			}}
 			// It stands in the message box as React sees it, which would take a press or a key here for one of its own.
 			onKeyDown={stop}
@@ -132,7 +150,7 @@ export function PhotoLayer({
 						aria-label={t("closePhoto")}
 						disabled={using.pending}
 						hierarchy="tertiary"
-						onClick={onClose}
+						onClick={close}
 						title={t("closePhoto")}
 					>
 						<CloseIcon />
