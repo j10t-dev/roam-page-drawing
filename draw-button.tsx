@@ -8,8 +8,10 @@ import {
 	type Command,
 	createPortal,
 	DrawIcon,
+	slotOf,
 	useAction,
 	useCommand,
+	useHost,
 	useMessages,
 	usePageSlot,
 	useRegistry,
@@ -24,6 +26,7 @@ import { DrawLayer } from "./draw-layer.tsx";
 import { Drawing, marksAmong, type StillGround, StillPage } from "./drawing.ts";
 import { drawnUnder } from "./held-canvases.ts";
 import type { HeldCopy } from "./held-copy.tsx";
+import { isBlank } from "./marks.ts";
 import { messages } from "./messages.ts";
 import { LONGEST_LOOK_MS, type Look, LookInside, type OpenWidget, widgetIn } from "./open-widgets.tsx";
 import { namedParts, withInside } from "./page-parts.ts";
@@ -73,6 +76,9 @@ export function DrawButton(): ReactNode {
 	const { t } = useMessages(messages);
 	const open = useOpenSession();
 	const [still, setStill] = usePageSlot(StillSlot);
+	const stillSlot = slotOf(useHost(), StillSlot);
+	/** The page whose picture is too large for the browser to keep. */
+	const [notKept, setNotKept] = useState<string>();
 	const [drawing, setDrawing] = usePageSlot(DrawingSlot);
 	const [shown, setShown] = useState(false);
 	const [sending, setSending] = useState<string>();
@@ -94,8 +100,8 @@ export function DrawButton(): ReactNode {
 		const timer = setTimeout(() => setSentTo(undefined), SAID_FOR);
 		return () => clearTimeout(timer);
 	}, [sentTo]);
-	// It is kept for a reload only once its picture is there.
-	const isAtRisk = sending !== undefined || (waits && ground.id !== still?.id);
+	// It is kept for a reload only once its picture is there, and not at all where the browser has no room for that.
+	const isAtRisk = sending !== undefined || (waits && (ground.id !== still?.id || ground.id === notKept));
 	useEffect(() => {
 		if (!isAtRisk) return;
 		const ask = (event: BeforeUnloadEvent): void => event.preventDefault();
@@ -170,7 +176,8 @@ export function DrawButton(): ReactNode {
 		setDrawing((now) => now && { ...now, marks: marksAmong(parts, { marks: now.marks, before: ground.parts }) });
 		setHolding({ ground: { ...ground, parts }, copy, widgets, drawnAt, picture });
 		const address = await dataAddressOf(picture);
-		if (current.current === ground.id) setStill({ ...ground, parts, picture: address });
+		if (current.current === ground.id && !stillSlot.set({ ...ground, parts, picture: address }))
+			setNotKept(ground.id);
 	};
 	useCommand(DrawCommand, start);
 
@@ -297,7 +304,7 @@ async function menusClosed(): Promise<void> {
 
 /** Whether anything was drawn or written: else there is nothing to come back to. */
 function isBegun({ marks, sentence }: Drawing): boolean {
-	return marks.length > 0 || sentence.trim() !== "";
+	return marks.some((mark) => !isBlank(mark)) || sentence.trim() !== "";
 }
 
 /** The session the page shows now, if it shows one. */

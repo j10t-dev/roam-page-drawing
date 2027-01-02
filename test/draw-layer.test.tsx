@@ -154,6 +154,22 @@ describe("a drawing on a still page", () => {
 		};
 	};
 
+	it("GIVEN a spot for words still without any WHEN a message is sent THEN the agent hears of no mark there", async () => {
+		const page = await open();
+		const submits = page.calls.hold(AgentConversation, "submit");
+		await press(page, "Words");
+		await page.drag([30, 100], [30, 100]);
+		await page.screen.findByLabelText("Your note on 1");
+		await page.user.type(await page.screen.findByLabelText("Your message"), "Smaller, please.");
+		await canSend(page);
+
+		await press(page, "Send");
+
+		const [sent] = (await submits.made).args as [{ readonly parts: readonly unknown[] }];
+		assert.doesNotMatch(JSON.stringify(sent.parts), /"number"|\\n1\. /);
+		submits.release();
+	});
+
 	it("GIVEN a second finger on the page WHEN it moves and lifts THEN the first one's mark goes on as it was", async () => {
 		const page = await open();
 		const touch = await fingersOn(page);

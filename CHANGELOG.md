@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.1]
+
+### Fixed
+
+- A marked photo that a message names with its folder, as `docs/bed.png`, couldn't be used in the message.
+- A spot for words where nothing was written kept the old page waiting, so that Draw opened that instead of the page as it is now, and a message could go out with an empty mark.
+- Where the browser has no room to keep a large page's picture, leaving the page asks first, as a reload loses the drawing.
+- Notes reach the agent also while the server can't be reached.
+
 ## [0.12.0]
 
 ### Added

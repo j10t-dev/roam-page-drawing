@@ -25,13 +25,14 @@ export default defineFacet((host, self) => {
 			ids: ({ drawing }) => [["drawing", drawing]],
 			available: () => ({ kind: "readable" }),
 			expand: async ({ drawing, notes, picture }, at, _budget, ctx) => {
-				const ticks = await ctx.get(Ticks, { session, drawing });
 				waiting.add(
 					drawing,
 					notes.map(({ number }) => number),
 				);
 				// The message goes on without the server: they are handed in again before the first tick.
-				await waiting.handIn(drawing, (numbers) => ticks.sent({ numbers }, ctx)).catch(() => {});
+				await waiting
+					.handIn(drawing, async (numbers) => (await ctx.get(Ticks, { session, drawing })).sent({ numbers }, ctx))
+					.catch(() => {});
 				const text = [
 					"The numbered notes of this message:",
 					...notes.map(({ number, words }) => `${number}. ${words}`),

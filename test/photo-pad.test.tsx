@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
-import { type PhotoPad, photoPad } from "../photo-pad.ts";
+import { markedName, type PhotoPad, photoPad } from "../photo-pad.ts";
 
 type Spot = readonly [number, number];
 
@@ -209,4 +209,15 @@ describe("a photo drawn on with a finger", () => {
 		circle(195, 300);
 		assert.deepEqual((await lookAt(await pad.marked())).size, [4096, 3084]);
 	});
+});
+
+describe("the name of a marked photo", () => {
+	for (const { name, expected } of [
+		{ name: "bed.png", expected: "bed (marked).jpg" },
+		{ name: "bed (marked).jpg", expected: "bed (marked).jpg" },
+		{ name: "~/garden.2027/bed.png", expected: "bed (marked).jpg" },
+	])
+		it(`GIVEN ${name} THEN it is ${expected}, a file's name and no folder's`, () => {
+			assert.equal(markedName(name), expected);
+		});
 });

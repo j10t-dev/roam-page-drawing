@@ -93,8 +93,58 @@ it("GIVEN an open session WHEN the page is drawn on and loaded again THEN the dr
 		await browser.evaluate(`document.querySelector(${JSON.stringify(MESSAGE)}).value`),
 		"For both plans, please.",
 	);
-	assert.equal(await browser.text("[data-page-drawing] [role=combobox]"), "Plan the beds · Garden");
+	await browser.wait(
+		`document.querySelector("[data-page-drawing] [role=combobox]").textContent === "Plan the beds · Garden"`,
+	);
 	// The next case starts with a page of its own.
+	await browser.click('[data-page-drawing] button[aria-label="Throw the drawing away"]');
+	assert.deepEqual(browser.errors.splice(0), []);
+});
+
+it("GIVEN a spot for words where nothing was written WHEN the drawing is closed THEN nothing waits, and the button draws on the page as it is now", async () => {
+	const { browser } = page;
+	const name = () => browser.evaluate<string>(`document.querySelector("${BUTTON}").ariaLabel`);
+	const before = await name();
+	await browser.click(BUTTON);
+	await browser.settled(PICTURE);
+	await browser.click("[data-page-drawing] [role=group] button:nth-child(4)");
+	await browser.click(PICTURE);
+	await browser.wait(`document.querySelector(${JSON.stringify(NOTE)}) !== null`);
+
+	await browser.escape();
+	await browser.wait(`document.querySelector(${JSON.stringify(NOTE)}) === null`);
+	await browser.escape();
+
+	await browser.wait(`document.querySelector("[data-page-drawing]") === null`);
+	assert.equal(await name(), before);
+});
+
+it("GIVEN a browser without room for the page's picture WHEN it is drawn on THEN leaving the page asks first, as a reload would lose the drawing", async () => {
+	const { browser } = page;
+	await browser.evaluate(`(() => {
+		const set = Storage.prototype.setItem;
+		Storage.prototype.setItem = function (name, value) {
+			if (name.includes("still-page")) { window.refused = true; throw new DOMException("full", "QuotaExceededError"); }
+			set.call(this, name, value);
+		};
+		window.giveRoom = () => { Storage.prototype.setItem = set; };
+	})()`);
+	await browser.click(BUTTON);
+	await browser.settled(PICTURE);
+	await browser.click(PICTURE);
+	await browser.type(NOTE, "Wider");
+	await browser.enter();
+	await browser.wait("window.refused === true");
+	await new Promise((drawn) => setTimeout(drawn, 300));
+
+	const asks = await browser.evaluate(`(() => {
+		const leaving = new Event("beforeunload", { cancelable: true });
+		dispatchEvent(leaving);
+		return leaving.defaultPrevented;
+	})()`);
+
+	assert.equal(asks, true);
+	await browser.evaluate("window.giveRoom()");
 	await browser.click('[data-page-drawing] button[aria-label="Throw the drawing away"]');
 	assert.deepEqual(browser.errors.splice(0), []);
 });

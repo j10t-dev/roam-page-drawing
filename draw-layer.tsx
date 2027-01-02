@@ -63,6 +63,7 @@ export function DrawLayer({
 	const { shows, sentence, session } = drawing;
 	// Words left blank are there only while they are being written: a reload may have left some.
 	const marks = drawing.marks.filter((mark, index) => index === writing || !isBlank(mark));
+	const toSend = marks.filter((mark) => !isBlank(mark));
 
 	const sent = sentArea({ marks, shows }, still, widthOfWords);
 
@@ -185,8 +186,8 @@ export function DrawLayer({
 						<SendButton
 							button={sendButton}
 							key={session}
-							details={() => drawingMessage({ marks, shows }, still, { widthOf: widthOfWords, drawnAt })}
-							notes={listedNotes(marks, still.parts)}
+							details={() => drawingMessage({ marks: toSend, shows }, still, { widthOf: widthOfWords, drawnAt })}
+							notes={listedNotes(toSend, still.parts)}
 							sentence={sentence}
 							onSending={(name) => {
 								setSending(name !== undefined);
@@ -198,7 +199,8 @@ export function DrawLayer({
 							picture={
 								picture === undefined
 									? undefined
-									: () => fileOf(drawnPicture(picture, { width: still.width, marks, sent }), "image/png")
+									: () =>
+											fileOf(drawnPicture(picture, { width: still.width, marks: toSend, sent }), "image/png")
 							}
 							requestId={drawing.requestId}
 							session={session}

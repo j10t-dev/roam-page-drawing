@@ -242,9 +242,10 @@ function keepFromScrolling(event: TouchEvent): void {
 	event.preventDefault();
 }
 
-/** `bed.png` as `bed (marked).jpg`, also when it was marked before. */
+/** `bed.png` as `bed (marked).jpg`, also when it was marked before. Of `photos/bed.png`, as a message names it, the file alone. */
 export function markedName(name: string): string {
-	return `${name.replace(/(?: \(marked\))?\.[^.]*$/, "")} (marked).jpg`;
+	const file = name.replace(/^.*[\\/]/, "");
+	return `${file.replace(/(?: \(marked\))?\.[^.]*$/, "")} (marked).jpg`;
 }
 
 /** Paints `photo` as large as `ground`, on white where one shines through. */
