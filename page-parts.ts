@@ -5,16 +5,19 @@ import type { Area, Part } from "./part.ts";
 
 /**
  * The named parts of `document` that can be seen in its window, each after the one around it, and the place in that list
- * of each frame with a page of its own.
+ * of each frame with a page of its own. For each canvas, where something has opened over
+ * the page after it: a dialog, a menu, a list of choices or a sidebar.
  */
 export function namedParts(document: Document): {
 	readonly parts: Part[];
 	readonly frames: ReadonlyMap<HTMLIFrameElement, number>;
+	readonly canvases: ReadonlyMap<HTMLCanvasElement, readonly Area[]>;
 } {
 	// What scrolls the window, and so is as large as what shows of it: the body, on a page without a doctype.
 	const view = document.scrollingElement ?? document.documentElement;
 	const parts: Part[] = [];
 	const frames = new Map<HTMLIFrameElement, number>();
+	const canvases = new Map<HTMLCanvasElement, Area[]>();
 	const visit = (element: Element, seen: Area, within: number | null): void => {
 		const style = getComputedStyle(element);
 		// Drawn by its content alone, an element counts as not visible, yet its content is.
@@ -32,6 +35,8 @@ export function namedParts(document: Document): {
 			const mark = markOf(element);
 			if (name !== "" || mark !== "") around = parts.push({ name, mark, area: rounded(area), within }) - 1;
 			if (element instanceof HTMLIFrameElement && around !== null && around !== within) frames.set(element, around);
+			if (element instanceof HTMLCanvasElement) canvases.set(element, []);
+			else if (element.matches(OPENS_OVER)) for (const over of canvases.values()) over.push(area);
 		}
 		// What lies outside a part that cuts off its content can't be seen.
 		const inside = style.display !== "contents" && style.overflow !== "visible" ? area : seen;
@@ -39,7 +44,7 @@ export function namedParts(document: Document): {
 		for (const child of element.children) visit(child, inside, around);
 	};
 	visit(document.body, { left: 0, top: 0, width: view.clientWidth, height: view.clientHeight }, null);
-	return { parts, frames };
+	return { parts, frames, canvases };
 }
 
 /**
@@ -94,9 +99,22 @@ export function overlap(one: Area, other: Area): Area {
 	};
 }
 
+/** Whether all of `inner` lies in `outer`. */
+export function holds(outer: Area, inner: Area): boolean {
+	return (
+		outer.left <= inner.left &&
+		outer.top <= inner.top &&
+		outer.left + outer.width >= inner.left + inner.width &&
+		outer.top + outer.height >= inner.top + inner.height
+	);
+}
+
 function rounded({ left, top, width, height }: Area): Area {
 	return { left: Math.round(left), top: Math.round(top), width: Math.round(width), height: Math.round(height) };
 }
+
+/** What opens over what was there. Many a dialog has no name here: Roam's are named by their heading. */
+const OPENS_OVER = 'dialog, aside, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 /** What people call an element, by its role. */
 const KINDS: Readonly<Record<string, string>> = {

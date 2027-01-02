@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.0]
+
+### Added
+
+- What a picture drawn by another plugin shows under each mark is told to the agent, if that plugin says it: `j10t-page-drawing/contract.web` has the place for it. The 3D view of `j10t.viewer-3d` names the part since 0.6.0.
+
 ## [0.11.0]
 
 ### Changed

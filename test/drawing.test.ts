@@ -14,7 +14,7 @@ import {
 	widerThing,
 } from "../drawing.ts";
 import { withInside } from "../page-parts.ts";
-import type { Part } from "../part.ts";
+import type { Area, Part } from "../part.ts";
 
 const part = (
 	name: string,
@@ -85,6 +85,34 @@ describe("what an agent reads about a drawing", () => {
 	it("GIVEN a note on a box WHEN it is sent THEN it stands first, with the box it is on", () => {
 		const message = drawingMessage(drawn([{ ...ABOVE_THE_FOOT, text: " Bar here " }]), PAGE);
 		assert.match(message, /\n1\. Bar here\n {3}A box, X 10 to 290, Y 720 to 745\.\n {3}Inside: /);
+	});
+
+	it("GIVEN marks on a drawing that says what it shows WHEN they are sent THEN each says what is drawn under it, and one on nothing says no more", () => {
+		// Two things drawn beside each other, left and right of X 600.
+		const drawnAt = ({ left, top, width }: Area): string[] =>
+			top > 400 ? [] : [...(left < 600 ? ['"Lid"'] : []), ...(left + width > 600 ? ['"Hopper"'] : [])];
+		const message = drawingMessage(
+			drawn([
+				{ kind: "arrow", from: { x: 900, y: 700 }, to: { x: 500, y: 300 }, text: "" },
+				{ kind: "box", from: { x: 500, y: 200 }, to: { x: 700, y: 300 }, text: "" },
+				{ kind: "words", at: { x: 500, y: 500 }, text: "why" },
+				{
+					kind: "line",
+					points: [
+						{ x: 400, y: 200 },
+						{ x: 500, y: 300 },
+					],
+					text: "",
+				},
+			]),
+			PAGE,
+			{ drawnAt },
+		);
+		const [arrow = "", box = "", words = "", line = ""] = message.split("\n\n").slice(2);
+		assert.match(arrow, /its tip\.\n {3}Drawn there: "Lid"\.\n {3}Inside: /);
+		assert.match(box, /\n {3}Drawn there, the most covered first: "Lid"; "Hopper"\.\n {3}Inside: /);
+		assert.doesNotMatch(words, /Drawn/);
+		assert.match(line, /\n {3}Drawn in the box around the line: "Lid"\.\n/);
 	});
 
 	it("GIVEN a part of the page chosen WHEN it is sent THEN every mark is told, and what is not all in the picture is not named", () => {

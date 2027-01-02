@@ -48,6 +48,12 @@ The picture is a page of Pi Roam with my drawing on it. The page was 1280 × 900
    Nearest: above link "Home" (`data-coding-pi-mark`).
 ```
 
+On a 3D view of `j10t.viewer-3d` it also says which part lies under the mark and where on it:
+
+```
+   Drawn there: "Hopper with strip - W60.stl", at X 12.4, Y 0, Z 31 in the file's millimetres, on a side that faces front.
+```
+
 The names in code are attributes in Roam's own markup. An agent that searches Roam's source for one finds the component.
 
 ## How it works
@@ -58,6 +64,7 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 - **Notes** on the picture never cover each other or another mark's number. One that has to move away from its mark is tied to its number by a dashed line.
 - **The styles** are read once, when the page has nothing else to do, and kept until it is loaded again.
 - **3D drawings** can often be read only at the moment they are made. So a canvas that reads as empty is made a pixel lower for a moment, read as its program draws it anew, and given its size back.
+- **What a canvas shows** only the plugin that draws on it knows. It is asked to remember that at the press, which takes no time, and what lies under your marks once you send.
 - **Widgets:** a page may not look into one. So Roam is asked to run a little code in each open widget, as its agents can: the widget pictures itself and names its parts. Until it has, its place is an empty box, and a click on it then means the thing that turns out to be there. Nothing in it is changed. What it answers is checked before it is used.
 - **Ticks** are kept on Pi's server with the session, and go with it. Only the agents of the session you sent the notes to can tick them off.
 - **Until you send it,** a drawing is kept in your browser alone. Sent, its picture is an attachment like any other, on the machine the session works on.
@@ -66,6 +73,8 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 
 - **Other sites' frames and text being edited in a document show as a striped box** that says so. So does a widget you may only look at, or one that doesn't answer within three seconds. Their place still reaches the agent.
 - A 3D drawing is missing from the picture if its program doesn't draw again when its canvas changes size, and isn't drawing all the time. The 3D view of `j10t.viewer-3d` does.
+- A line drawn by hand counts as the box around it, as it may go round a thing or across it. The agent is told so.
+- What a canvas shows under a mark is told only until you reload the page: a drawing sent after that says which canvas it is on, and no more.
 - With more notes than there is room for, one lies on another.
 - The picture can differ from the page by a pixel here and there. Animations stand still at their end.
 - While a drawing is being sent, the button opens no new one.
@@ -81,6 +90,26 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 ## For agents
 
 `tools.j10t__page_drawing__tools__done({ drawing, number, did })` ticks one note off and answers `{}`. `drawing` is the id in the message's mention of the notes, `did` one short line for the person. A number the drawing doesn't have is refused. A place can switch the tool off in its Settings, under Agent tools.
+
+## For other plugins
+
+A plugin that draws on a canvas can say what is drawn under a mark. Depend on this repository for its contract, and add a reader in the plugin's `web.tsx`:
+
+```ts
+import { canvasReader } from "j10t-page-drawing/contract.web";
+
+canvasReader(self, {
+	reader: "acme.maps.map",
+	hold: (canvas) => {
+		const map = mapOn(canvas);
+		if (map === undefined) return undefined;
+		const shown = map.view(); // as it is now: a person waits for this
+		return (area) => shown.placesIn(area).map(({ name }) => `"${name}"`);
+	},
+});
+```
+
+`area` is in CSS pixels from the window's top left corner, without width and height for a spot. Each thing it covers is one short piece of a sentence, the most covered first. If it throws, the page reports that and the drawing goes without it. Where this plugin isn't installed, nobody asks, and the page reports once that nobody does (`registry_undeclared`).
 
 ## Develop
 

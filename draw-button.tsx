@@ -12,14 +12,17 @@ import {
 	useCommand,
 	useMessages,
 	usePageSlot,
+	useRegistry,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type CanvasReader, CanvasReaders, type DrawnAt } from "./contract.web.ts";
 import styles from "./draw-layer.module.css";
 import { DrawLayer } from "./draw-layer.tsx";
 import { Drawing, marksAmong, type StillGround, StillPage } from "./drawing.ts";
+import { drawnUnder } from "./held-canvases.ts";
 import type { HeldCopy } from "./held-copy.tsx";
 import { messages } from "./messages.ts";
 import { LONGEST_LOOK_MS, type Look, LookInside, type OpenWidget, widgetIn } from "./open-widgets.tsx";
@@ -59,6 +62,7 @@ type Holding = {
 	readonly ground: StillGround;
 	readonly copy: HeldCopy;
 	readonly widgets: readonly HeldWidget[];
+	readonly drawnAt: DrawnAt;
 	readonly picture?: HTMLCanvasElement;
 	/** Why the picture couldn't be drawn. */
 	readonly noPicture?: string;
@@ -77,6 +81,7 @@ export function DrawButton(): ReactNode {
 	const picturing = useAction();
 	const [asked, setAsked] = useState<readonly AskedWidget[]>([]);
 	const [pageStyles] = useState(() => new PageStyles());
+	const canvasReaders = useRegistry(CanvasReaders);
 	const ground = holding?.ground ?? still ?? undefined;
 	const kept = useKeptPicture(shown && holding === undefined ? still?.picture : undefined);
 	// Another tab may have held another page still since. And one with nothing on it is not worth an old page.
@@ -116,7 +121,12 @@ export function DrawButton(): ReactNode {
 		}
 		// Else at once: anything set or waited for before would change the page a person pressed it on.
 		if (isMenuOpen()) await menusClosed();
-		const held = await picturing.overlap(() => holdStill(pageStyles));
+		const held = await picturing.overlap(() =>
+			holdStill(
+				pageStyles,
+				[...(canvasReaders?.values() ?? [])].map(({ value }) => value),
+			),
+		);
 		setSentTo(undefined);
 		if (held.kind !== "done") return;
 		const { ground } = held.value;
@@ -133,8 +143,8 @@ export function DrawButton(): ReactNode {
 		await takePicture(held.value);
 	};
 	/** Draws the picture of a page that can be drawn on already, and keeps both. */
-	const takePicture = async ({ ground, copy, widgets }: Holding): Promise<void> => {
-		setHolding({ ground, copy, widgets });
+	const takePicture = async ({ ground, copy, widgets, drawnAt }: Holding): Promise<void> => {
+		setHolding({ ground, copy, widgets, drawnAt });
 		const looks = widgets.map(
 			({ open }) =>
 				new Promise<Look | undefined>((onLooked) => {
@@ -155,10 +165,10 @@ export function DrawButton(): ReactNode {
 		setAsked((all) => all.filter(({ still }) => still !== ground.id));
 		if (current.current !== ground.id) return;
 		if (pictured.kind !== "done")
-			return setHolding({ ground, copy, widgets, noPicture: t("failed", pictured.error) });
+			return setHolding({ ground, copy, widgets, drawnAt, noPicture: t("failed", pictured.error) });
 		const { picture, parts } = pictured.value;
 		setDrawing((now) => now && { ...now, marks: marksAmong(parts, { marks: now.marks, before: ground.parts }) });
-		setHolding({ ground: { ...ground, parts }, copy, widgets, picture });
+		setHolding({ ground: { ...ground, parts }, copy, widgets, drawnAt, picture });
 		const address = await dataAddressOf(picture);
 		if (current.current === ground.id) setStill({ ...ground, parts, picture: address });
 	};
@@ -200,6 +210,7 @@ export function DrawButton(): ReactNode {
 				? createPortal(
 						<DrawLayer
 							copy={holding?.copy}
+							drawnAt={holding?.drawnAt}
 							drawing={drawing}
 							onChange={(change) =>
 								// A changed drawing is another message, so it gets an id of its own.
@@ -315,8 +326,8 @@ type HeldWidget = {
 };
 
 /** The page as it is now: what it shows and what is where, both of the very same moment. */
-function holdStill(pageStyles: PageStyles): Holding {
-	const { parts, frames } = namedParts(document);
+function holdStill(pageStyles: PageStyles, readers: readonly CanvasReader[]): Holding {
+	const { parts, frames, canvases } = namedParts(document);
 	const held = heldPage();
 	const widgets = [...frames].flatMap(([frame, place]) => {
 		const open = widgetIn(frame);
@@ -326,7 +337,7 @@ function holdStill(pageStyles: PageStyles): Holding {
 	});
 	const address = `${location.pathname}${location.search}`;
 	const ground = { id: uuidv7(), address, width: held.width, height: held.height, parts };
-	return { ground, copy: { held, pageStyles }, widgets };
+	return { ground, copy: { held, pageStyles }, widgets, drawnAt: drawnUnder(canvases, readers) };
 }
 
 /** `parts` with what the `looks` into `widgets`, one each, found in them. */

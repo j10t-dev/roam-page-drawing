@@ -4,6 +4,7 @@
 import { Button, IconButton, SegmentedControl, TextArea } from "@earendil-works/elanor-react";
 import { CloseIcon, DeleteIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { DrawnAt } from "./contract.web.ts";
 import styles from "./draw-layer.module.css";
 import { type Drawing, drawingMessage, listedNotes, type Mark, type StillGround, sentArea } from "./drawing.ts";
 import type { HeldCopy } from "./held-copy.tsx";
@@ -30,6 +31,7 @@ export function DrawLayer({
 	picture,
 	noPicture,
 	copy,
+	drawnAt,
 	drawing,
 	onChange,
 	onClose,
@@ -42,6 +44,8 @@ export function DrawLayer({
 	/** Why there is no picture yet and none will come, until `onSending` asks for it again. */
 	readonly noPicture?: string | undefined;
 	readonly copy?: HeldCopy | undefined;
+	/** What the page's canvases showed, as long as their plugins remember it. */
+	readonly drawnAt?: DrawnAt | undefined;
 	readonly drawing: Drawing;
 	readonly onChange: (change: Partial<Omit<Drawing, "requestId">>) => void;
 	readonly onClose: () => void;
@@ -181,7 +185,7 @@ export function DrawLayer({
 						<SendButton
 							button={sendButton}
 							key={session}
-							details={() => drawingMessage({ marks, shows }, still, widthOfWords)}
+							details={() => drawingMessage({ marks, shows }, still, { widthOf: widthOfWords, drawnAt })}
 							notes={listedNotes(marks, still.parts)}
 							sentence={sentence}
 							onSending={(name) => {

@@ -2,8 +2,9 @@
 
 import { arr, int, lit, nullable, num, obj, SessionId, type Static, str, union } from "@earendil-works/pi-roam/v1";
 import type { SentNotes } from "./contract.ts";
+import type { DrawnAt } from "./contract.web.ts";
 import { areaBetween, areaOf, LARGE, placedNotes, type WidthOf } from "./marks.ts";
-import { isContainer, isControl, isLine, overlap } from "./page-parts.ts";
+import { holds, isContainer, isControl, isLine, overlap } from "./page-parts.ts";
 import { Area, type Part, Parts } from "./part.ts";
 
 /** How many marks one drawing takes. */
@@ -175,11 +176,14 @@ export function listedNotes(marks: readonly Mark[], parts: readonly Part[]): Sen
 	return marks.map((mark, index) => ({ number: index + 1, words: mark.text.trim() || shortPlace(mark, parts) }));
 }
 
-/** What the agent reads with the picture, after the person's own words: the page and each mark with what is under it. */
+/**
+ * What the agent reads with the picture, after the person's own words: the page and each mark with what is under it, as
+ * the page names it and as `drawnAt` says what a canvas shows there.
+ */
 export function drawingMessage(
 	{ marks, shows }: Pick<Drawing, "marks" | "shows">,
 	{ address, width, height, parts }: Omit<StillPage, "id" | "picture">,
-	widthOf?: WidthOf,
+	{ widthOf, drawnAt = () => [] }: { readonly widthOf?: WidthOf; readonly drawnAt?: DrawnAt } = {},
 ): string {
 	const sent = sentArea({ marks, shows }, { width, height }, widthOf);
 	const isWhole = sent.width === width && sent.height === height;
@@ -188,7 +192,7 @@ export function drawingMessage(
 	const lines = marks.map((mark, index) => {
 		const target = targetOf(mark);
 		const note = mark.kind === "words" || mark.text.trim() === "" ? "" : `${mark.text.trim()}\n   `;
-		return `${index + 1}. ${note}${markWords(mark)}\n${placeWords(target, withoutUnseen(parts, { sent, target }))}`;
+		return `${index + 1}. ${note}${markWords(mark)}\n${drawnWords(mark, drawnAt(target))}${placeWords(target, withoutUnseen(parts, { sent, target }))}`;
 	});
 	return [
 		`The picture is a page of Pi Roam with my drawing on it. The page was ${width} × ${height} px, at \`${shownAddress}\`.${isWhole ? "" : ` The picture shows ${areaWords(sent)} of it.`}`,
@@ -235,6 +239,14 @@ function markWords(mark: Mark): string {
 function targetOf(mark: Mark): Area {
 	if (mark.kind === "arrow") return areaBetween(mark.to, mark.to);
 	return mark.kind === "thing" ? areaBetween(mark.at, mark.at) : areaOf(mark);
+}
+
+/** The line that says what a canvas shows under a mark. */
+function drawnWords({ kind }: Mark, drawn: readonly string[]): string {
+	if (drawn.length === 0) return "";
+	// It may go round a thing or across it.
+	const where = kind === "line" ? "Drawn in the box around the line" : "Drawn there";
+	return `   ${where}${drawn.length === 1 ? "" : ", the most covered first"}: ${drawn.join("; ")}.\n`;
 }
 
 /** How many parts are named of those around a mark, under it and next to it. */
@@ -322,15 +334,6 @@ function neighbours(target: Area, parts: readonly Part[]): Neighbour[] {
 
 function size({ width, height }: Area): number {
 	return width * height;
-}
-
-function holds(outer: Area, inner: Area): boolean {
-	return (
-		outer.left <= inner.left &&
-		outer.top <= inner.top &&
-		outer.left + outer.width >= inner.left + inner.width &&
-		outer.top + outer.height >= inner.top + inner.height
-	);
 }
 
 function partWords({ name, mark }: Part): string {
