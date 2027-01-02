@@ -134,12 +134,19 @@
 .choice {
 	flex: 0 1 16rem;
 	min-inline-size: 0;
-	min-block-size: 2rem;
-	padding-inline: var(--semantic-dimension-space-padding-small);
-	border: 1px solid var(--semantic-color-border-primary);
-	background: var(--semantic-color-background-canvas);
-	color: inherit;
-	font: inherit;
+}
+
+.chosen {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The width of a droid, also where there is none: all names begin at one line. */
+.droid {
+	display: inline-flex;
+	flex: none;
+	inline-size: 24px;
 }
 
 .quiet {

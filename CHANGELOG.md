@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.2]
+
+### Added
+
+- In "Send to" each coordinator has its workspace's droid beside its name, as in the sidebar. Your move 0.11.1 draws them: without it the names stand alone.
+
 ## [0.9.1]
 
 ### Fixed

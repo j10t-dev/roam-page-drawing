@@ -91,7 +91,7 @@ it("GIVEN an open session WHEN the page is drawn on and loaded again THEN the dr
 		await browser.evaluate(`document.querySelector(${JSON.stringify(MESSAGE)}).value`),
 		"For both plans, please.",
 	);
-	assert.equal(await browser.text("[data-page-drawing] option:checked"), "Plan the beds · Garden");
+	assert.equal(await browser.text("[data-page-drawing] [role=combobox]"), "Plan the beds · Garden");
 	// The next case starts with a page of its own.
 	await browser.click('[data-page-drawing] button[aria-label="Throw the drawing away"]');
 	assert.deepEqual(browser.errors.splice(0), []);

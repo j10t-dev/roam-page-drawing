@@ -156,7 +156,12 @@ export function DrawLayer({
 						rows={2}
 						value={sentence}
 					/>
-					<SessionChoice disabled={sending} onChoose={(next) => onChange({ session: next })} session={session} />
+					<SessionChoice
+						disabled={sending}
+						layer={dialog}
+						onChoose={(next) => onChange({ session: next })}
+						session={session}
+					/>
 					{session === null || page === undefined ? (
 						<Button density="compact" disabled>
 							{t("send")}
