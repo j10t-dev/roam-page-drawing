@@ -5,6 +5,7 @@ import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { mentionExpander } from "@earendil-works/pi-roam/v1/worker/mentions";
 import { Did, DrawingId, NOTES_SWITCHES, NoteNumber, NotesMention, NotesToolsKind, Ticks } from "./contract.ts";
+import { pictureForAgent } from "./picture-for-agent.ts";
 import { drawingPlugin } from "./plugin.ts";
 import { WaitingNotes } from "./waiting-notes.ts";
 
@@ -17,13 +18,13 @@ export default defineFacet((host, self) => {
 		seed: "Notes on the page",
 	});
 	contribute(host, drawingPlugin.id("agent"), (part) => {
-		const { session } = part.registry(WorkerRuntime).value;
+		const { session, host: ofSession } = part.registry(WorkerRuntime).value;
 		const waiting = new WaitingNotes();
 		switchedTools(part, NotesToolsKind, [doneTool(session, waiting)]);
 		mentionExpander(part, NotesMention, {
 			ids: ({ drawing }) => [["drawing", drawing]],
 			available: () => ({ kind: "readable" }),
-			expand: async ({ drawing, notes }, _at, _budget, ctx) => {
+			expand: async ({ drawing, notes, picture }, at, _budget, ctx) => {
 				const ticks = await ctx.get(Ticks, { session, drawing });
 				waiting.add(
 					drawing,
@@ -38,7 +39,16 @@ export default defineFacet((host, self) => {
 						`tools.${DONE}, tick each off with it once you have done and checked it: ({ drawing: "${drawing}", number, did }). ` +
 						"One ticked off before stays so until you give it a new line. Without that tool, say in your answer which are done.",
 				].join("\n");
-				return { kind: "expanded", attributes: [], content: [{ type: "text", text }] };
+				// Without it the agent still has the picture's path, in the message's mention of the file.
+				const seen =
+					picture === undefined
+						? undefined
+						: await pictureForAgent(picture, at, ofSession, ctx).catch(() => undefined);
+				const shown =
+					seen === undefined
+						? []
+						: [{ type: "text" as const, text: "The picture attached to this message:" }, seen];
+				return { kind: "expanded", attributes: [], content: [{ type: "text", text }, ...shown] };
 			},
 		});
 	});

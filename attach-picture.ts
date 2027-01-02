@@ -14,7 +14,7 @@ export async function attachPicture(
 	picture: Blob,
 	{ files, machine, name, failed }: AttachTo & { readonly name: string; readonly failed: string },
 	context: Context,
-): Promise<MentionPart> {
+): Promise<MentionPart & { readonly subject: FileOnMachine }> {
 	const { url, path } = await files.attach({ name }, context);
 	const answer = await fetch(url, { method: "PUT", body: picture, signal: context.abortSignal ?? null }).catch(
 		() => undefined,

@@ -74,7 +74,14 @@ export function SendButton({
 			const listed =
 				notes.length === 0
 					? []
-					: [mentionPart(NotesMention, { drawing: requestId, notes }, t("notesLabel", notes.length)), "\n\n"];
+					: [
+							mentionPart(
+								NotesMention,
+								{ drawing: requestId, notes, picture: attached.subject },
+								t("notesLabel", notes.length),
+							),
+							"\n\n",
+						];
 			const said = sentence.trim() === "" ? [] : [`${sentence.trim()}\n\n`];
 			await send.submit(
 				{ parts: [...said, ...listed, `${details()}\n\n`, attached], whenBusy: "followUp", requestId },

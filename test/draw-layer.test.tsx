@@ -107,6 +107,7 @@ describe("a drawing on a still page", () => {
 					{ number: 1, words: "Too wide" },
 					{ number: 2, words: "here" },
 				],
+				picture: picture.subject,
 			},
 			label: "2 notes",
 		});
@@ -269,7 +270,7 @@ describe("a drawing on a still page", () => {
 	});
 });
 
-type Mention = { readonly type: string; readonly label: string };
+type Mention = { readonly type: string; readonly label: string; readonly subject: unknown };
 type Sent = { readonly requestId: string; readonly parts: [string, Mention, string, string, Mention] };
 
 function Layer({

@@ -1,10 +1,23 @@
 // What the page, the server and the agents share: the sessions a drawing can go to, the notes of one that was sent, and
 // which of them an agent has ticked off.
 
-import { arr, int, listOf, method, nul, obj, Server, SessionId, type Static, str } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	int,
+	listOf,
+	method,
+	nul,
+	obj,
+	opt,
+	Server,
+	SessionId,
+	type Static,
+	str,
+} from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { defineMentionType } from "@earendil-works/pi-roam/v1/mentions";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { FileOnMachine } from "./file-mention.ts";
 import { drawingPlugin } from "./plugin.ts";
 
 /** Every session the person may open, the one touched last first. */
@@ -25,6 +38,8 @@ export const Did = str({ min: 1, max: 200, pattern: "^[^\\r\\n]*$" });
 export const SentNotes = obj({
 	drawing: DrawingId,
 	notes: arr(obj({ number: NoteNumber, words: str({ max: 600 }) }), { min: 1 }),
+	/** The picture attached to the same message. */
+	picture: opt(FileOnMachine),
 });
 export type SentNotes = Static<typeof SentNotes>;
 

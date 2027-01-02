@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.1]
+
+### Fixed
+
+- In a chat that works on another machine than Roam's own, the agent wasn't shown the picture, only told where it lies. Roam 1.12 can't read a file there when a message names it. The picture now comes with the notes, until a Roam that can.
+
 ## [0.10.0]
 
 ### Fixed
