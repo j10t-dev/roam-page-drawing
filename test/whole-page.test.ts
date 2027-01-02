@@ -82,6 +82,8 @@ it("GIVEN an open session WHEN the page is drawn on and loaded again THEN the dr
 	await browser.type(MESSAGE, "For both plans, please.");
 	if (process.env.PI_ROAM_SHOTS !== undefined)
 		await browser.screenshot(join(process.env.PI_ROAM_SHOTS, "drawing.png"));
+	// Before its picture is kept too, the browser asks whether to leave.
+	await browser.wait(`Object.keys(localStorage).some((name) => name.includes("still-page"))`);
 	await browser.reload();
 	await browser.click(BUTTON);
 	await browser.settled(PICTURE);
@@ -139,10 +141,8 @@ it("GIVEN a widget open beside the chat WHEN a button in it is clicked on the he
 			const pen = canvas.getContext("2d");
 			return [...pen.getImageData(${live.x + x} * scale, ${live.y + y} * scale, 1, 1).data].slice(0, 3);
 		})()`);
-	// The canvas is there before the picture is painted on it.
-	await browser.wait(
-		`document.querySelector(${JSON.stringify(PICTURE)}).getContext("2d").getImageData(1, 1, 1, 1).data[3] > 0`,
-	);
+	// The page's copy stands there until its picture does.
+	await browser.wait(`document.querySelector("[data-page-drawing-copy]") === null`);
 	const [red = 255, green = 0] = await colourAt(20, 30);
 	const [, , blue = 0] = await colourAt(150, 90);
 	const [stuck = 0] = await colourAt(300, 10);
@@ -162,6 +162,54 @@ it("GIVEN a widget open beside the chat WHEN a button in it is clicked on the he
 	assert.ok(stuck > 225 && drawn > 225, "the header and the picture are there");
 	assert.deepEqual(faults, [], "the look left no fault with the widget");
 	await browser.click('[data-page-drawing] button[aria-label="Throw the drawing away"]');
+	assert.deepEqual(browser.errors.splice(0), []);
+});
+
+it("GIVEN a page whose picture isn't drawn yet WHEN it is drawn on and sent THEN both are taken at once, a picture that fails brings the drawing back, and it goes with the next", async () => {
+	const { browser } = page;
+	const session = await page.server.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const by = { kind: "person", person: page.as.person } as const;
+		const input = { model: null };
+		const args = { workspace: await things.pi({}, ctx), name: "Hasty", input, by };
+		return (await makeWorkspace(things, SessionWorkspace, args, ctx)).workspace;
+	}, context);
+	await page.open(`/at/w/${session}?from=pi.coding.app`);
+	await browser.wait(`document.querySelector("[data-coding-pi-mark]") !== null`);
+	await browser.evaluate(`(() => {
+		const decode = Image.prototype.decode;
+		const first = new Promise((_, fail) => { window.failFirst = () => fail(new Error("no room")); });
+		Image.prototype.decode = function () { Image.prototype.decode = decode; return first; };
+	})()`);
+
+	await browser.click(BUTTON);
+	await browser.settled(PICTURE);
+	// What is drawn on shows each thing right where its picture will.
+	const mark = "[data-coding-pi-mark]";
+	const expected = await placeOf(mark);
+	const shown = await browser.evaluate<{ x: number; y: number }>(`(() => {
+		const copy = document.querySelector("[data-page-drawing-copy]").shadowRoot.querySelector(${JSON.stringify(mark)});
+		const { left, top, width, height } = copy.getBoundingClientRect();
+		return { x: left + width / 2, y: top + height / 2 };
+	})()`);
+	assert.ok(Math.hypot(shown.x - expected.x, shown.y - expected.y) < 1, JSON.stringify({ shown, expected }));
+	await browser.click(PICTURE);
+	await browser.type(NOTE, "Make this wider");
+	await browser.enter();
+	await browser.wait(`document.querySelector("[data-page-drawing-send]:not([disabled])") !== null`);
+	await browser.click("[data-page-drawing-send]");
+	await browser.wait(`document.querySelector("[data-page-drawing]")?.checkVisibility() === false`);
+	assert.match(await browser.text("body"), /Sending your drawing to Hasty…/);
+	const list = "[data-transcript-user] [data-page-drawing-notes]";
+	assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(list)})`), null);
+	await browser.evaluate("window.failFirst()");
+	await browser.wait(`document.querySelector("[data-page-drawing]").checkVisibility()`);
+	assert.match(await browser.text("[data-page-drawing]"), /1 Clicked · Make this wider[\s\S]*no room/);
+	await browser.click("[data-page-drawing-send]");
+
+	await browser.wait(
+		`document.querySelector(${JSON.stringify(list)})?.textContent === "0 of 1 done1. Make this wider"`,
+	);
 	assert.deepEqual(browser.errors.splice(0), []);
 });
 

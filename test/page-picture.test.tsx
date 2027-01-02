@@ -4,7 +4,7 @@ import { afterEach, describe, it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { clickedThing, widerThing } from "../drawing.ts";
 import { namedParts } from "../page-parts.ts";
-import { inPixels, pagePicture } from "../page-picture.ts";
+import { heldPage, inPixels, PageStyles, pagePicture, pictureOf } from "../page-picture.ts";
 
 const RED = [255, 0, 0];
 const BLUE = [0, 0, 255];
@@ -200,6 +200,60 @@ describe("the picture of a page", () => {
 		assert.equal(canvas.getAttribute("style"), written);
 	});
 
+	it("GIVEN a held page WHEN the page then changes, scrolls and draws something else THEN its picture shows what was there", async () => {
+		const list = box("position: absolute; left: 0; top: 0; width: 100px; height: 100px; overflow: auto");
+		const canvas = Object.assign(box("position: absolute; left: 100px; top: 0", "canvas"), {
+			width: 100,
+			height: 100,
+		});
+		const fill = (colour: string): void => {
+			const pen = (canvas as HTMLCanvasElement).getContext("2d");
+			assert.ok(pen);
+			pen.fillStyle = colour;
+			pen.fillRect(0, 0, 100, 100);
+		};
+		const plain = box("position: absolute; left: 200px; top: 0; width: 100px; height: 100px; background: blue");
+		await shown((stage) => {
+			list.append(box("height: 300px; background: blue"), box("height: 300px; background: red"));
+			stage.append(list, canvas, plain);
+			fill("blue");
+		});
+
+		const held = heldPage();
+		list.scrollTo(0, 300);
+		fill("red");
+		plain.style.background = "red";
+		const picture = await pictureOf(held, { notShown: "█████", styles: new PageStyles() });
+
+		assert.deepEqual(
+			[50, 150, 250].map((x) => colourAt(picture, x, 50)),
+			[BLUE, BLUE, BLUE],
+		);
+	});
+
+	it("GIVEN a header that sticks within one that sticks WHEN the page is pictured THEN both stand where they were held, and are as they were", async () => {
+		const outer = box("position: sticky; top: 0; height: 60px; background: red");
+		const inner = box("position: sticky; top: 20px; height: 20px; margin-top: 10px; background: blue");
+		await shown((stage) => {
+			const list = box("position: absolute; left: 0; top: 0; width: 100px; height: 100px; overflow: auto");
+			outer.append(box("height: 1px"), inner);
+			list.append(box("height: 50px"), outer, box("height: 900px"));
+			stage.append(list);
+			list.scrollTo(0, 200);
+		});
+		const before = [outer.style.cssText, inner.style.cssText];
+		const middleOf = (element: HTMLElement): number => {
+			const { top, height } = element.getBoundingClientRect();
+			return top + height / 2;
+		};
+
+		const picture = await pagePicture("█████");
+
+		assert.deepEqual(colourAt(picture, 50, middleOf(inner)), BLUE);
+		assert.deepEqual(colourAt(picture, 50, outer.getBoundingClientRect().top + 2), RED);
+		assert.deepEqual([outer.style.cssText, inner.style.cssText], before);
+	});
+
 	it("GIVEN a blank canvas that nothing draws on WHEN the page is pictured THEN it shows what is behind it", async () => {
 		await shown((stage) => {
 			stage.append(
@@ -311,6 +365,21 @@ describe("what a click on a page takes", () => {
 		assert.deepEqual(clicksOn(html, "May", 1), ['row "Beans May"']);
 		assert.deepEqual(clicksOn(html, "today", 1), ['line "Dig today"']);
 		assert.deepEqual(clicksOn(html, "Hoe", 1), ['row "Hoe In the shed"']);
+	});
+
+	it("GIVEN a long text with lines, hidden words and capitals made by a style WHEN it is clicked THEN its name begins with the words as they are seen", async () => {
+		await componentPage({ as: "owner" });
+		const html = `<p style="width: 500px"><b style="text-transform: uppercase">Peas</b> and<br>beans<span style="display: none"> or not</span>,<span style="display: block">then</span>\n   ${"more words ".repeat(50)}</p>`;
+		assert.deepEqual(clicksOn(html, "beans", 1), [
+			'text "PEAS and beans, then more words more words more words more …"',
+		]);
+	});
+
+	it("GIVEN a row that begins with many empty cells and a folded text WHEN it is clicked THEN its name is the words in view", async () => {
+		await componentPage({ as: "owner" });
+		const cells = "<i style='display: block'></i>".repeat(150);
+		const html = `<ul><li>${cells}<details><summary>Peas</summary>Sow in March</details><textarea>Draft</textarea></li></ul>`;
+		assert.ok(clicksOn(html, "Peas", 3).includes('line "Peas"'), clicksOn(html, "Peas", 3).join(", "));
 	});
 
 	it("GIVEN words in a box of no kind WHEN they are clicked THEN they are taken, and not all around them", async () => {

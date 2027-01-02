@@ -37,6 +37,8 @@ export const StillPage = obj({
 	parts: Parts,
 });
 export type StillPage = Static<typeof StillPage>;
+/** A still page as it can be drawn on before its picture is there. */
+export type StillGround = Omit<StillPage, "picture">;
 
 /** What the picture that is sent shows: the page around the marks, all of it, or at least a part chosen by hand. */
 const Shows = union([lit("marks"), lit("page"), Area]);
@@ -78,6 +80,24 @@ export function clickedThing(at: Point, parts: readonly Part[]): Thing | undefin
 	const isSpot = isContainer(thing) && thing.area.height > LARGE;
 	const name = isSpot ? partOf(around) : thing.name || partOf(around);
 	return { kind: "thing", at, area: isSpot ? spot : thing.area, name, text: "" };
+}
+
+/**
+ * `marks`, drawn while only `before` was known of what the page shows where, now that `after` is: a click on a widget
+ * means the thing in it.
+ */
+export function marksAmong(
+	after: readonly Part[],
+	{ marks, before }: { readonly marks: readonly Mark[]; readonly before: readonly Part[] },
+): Mark[] {
+	return marks.map((mark) => {
+		if (mark.kind !== "thing") return mark;
+		const [first, now] = [clickedThing(mark.at, before), clickedThing(mark.at, after)];
+		if (first === undefined || now === undefined) return mark;
+		// One that was clicked again has more around it already.
+		const isFirst = first.name === mark.name && holds(first.area, mark.area) && holds(mark.area, first.area);
+		return isFirst ? { ...now, text: mark.text } : mark;
+	});
 }
 
 /** Whether a click at `at` means the same as the one that took `thing`. In free room there is only the spot to go by. */

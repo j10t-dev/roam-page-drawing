@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0]
+
+### Changed
+
+- The page can be drawn on at once: it took from a quarter of a second to several seconds before. What you draw on is the page as it was when you pressed, also while the picture of it is still being made behind it.
+- **Send** gives the page back at once. The button at the top says that the drawing is being sent and then where it went. If it can't be sent, the drawing comes back with the reason.
+
 ## [0.10.1]
 
 ### Fixed

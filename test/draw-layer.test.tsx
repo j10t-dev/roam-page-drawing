@@ -7,12 +7,12 @@ import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/te
 import { waitFor } from "@testing-library/dom";
 import { type ReactNode, useState } from "react";
 import { DrawLayer } from "../draw-layer.tsx";
-import type { Drawing, StillPage } from "../drawing.ts";
+import type { Drawing, StillGround } from "../drawing.ts";
 
 const LONG = { timeout: 30_000 };
 
 /** A page 400 × 200, green on its left half and blue on its right, with one part: its left half. */
-function stillPage(): StillPage {
+function stillPage(): { readonly still: StillGround; readonly picture: HTMLCanvasElement } {
 	const canvas = Object.assign(document.createElement("canvas"), { width: 400, height: 200 });
 	const pen = canvas.getContext("2d");
 	assert.ok(pen);
@@ -27,11 +27,15 @@ function stillPage(): StillPage {
 		{ name: 'message "You"', mark: "", area: { left: 290, top: 60, width: 100, height: 130 }, within: null },
 		{ name: 'button "Go"', mark: "", area: { left: 240, top: 10, width: 30, height: 20 }, within: null },
 	];
-	return { id: "still", address: "/w/pi", width: 400, height: 200, picture: canvas.toDataURL(), parts };
+	return { still: { id: "still", address: "/w/pi", width: 400, height: 200, parts }, picture: canvas };
 }
 
 describe("a drawing on a still page", () => {
-	type Opened = ComponentPage & { readonly sent: string[]; readonly drag: (from: Spot, to: Spot) => Promise<void> };
+	type Opened = ComponentPage & {
+		readonly sent: string[];
+		readonly closed: string[];
+		readonly drag: (from: Spot, to: Spot) => Promise<void>;
+	};
 	type Spot = readonly [number, number];
 
 	/** The owner's page with an empty drawing open, to go to a session named "Plans". */
@@ -45,7 +49,15 @@ describe("a drawing on a still page", () => {
 			by: { kind: "person", person: page.person },
 		});
 		const sent: string[] = [];
-		page.render(<Layer onSent={(name) => sent.push(name)} session={sessionOf(session)} still={stillPage()} />);
+		const closed: string[] = [];
+		page.render(
+			<Layer
+				onClose={() => closed.push("closed")}
+				onSent={(name) => sent.push(name)}
+				session={sessionOf(session)}
+				{...stillPage()}
+			/>,
+		);
 		const canvas = await page.screen.findByRole("img", { name: /held still/ });
 		const at = ([x, y]: Spot): { x: number; y: number } => {
 			const { left, top, width, height } = canvas.getBoundingClientRect();
@@ -57,7 +69,7 @@ describe("a drawing on a still page", () => {
 			await page.user.mouse.move(at(to));
 			await page.user.mouse.up();
 		};
-		return { ...page, sent, drag };
+		return { ...page, sent, closed, drag };
 	};
 	const press = async (page: ComponentPage, name: string): Promise<void> =>
 		page.user.click(await page.screen.findByRole("button", { name }, LONG));
@@ -85,10 +97,13 @@ describe("a drawing on a still page", () => {
 
 		await page.user.keyboard("{Enter}");
 		const [refused] = (await submits.made).args as [Sent];
+		const layer = document.querySelector("[data-page-drawing]");
+		assert.equal(layer?.checkVisibility(), false, "the page is free while it is sent");
 		// The first call there was is this one: Enter in a note had sent nothing.
 		assert.match(refused.parts[0], /^A bar\./);
 		submits.refuse(new Error("the line dropped"));
 		await page.screen.findByText(/the line dropped/, {}, LONG);
+		assert.equal(layer.checkVisibility(), true);
 		const second = page.calls.hold(AgentConversation, "submit");
 		await press(page, "Send");
 		const [taken] = (await second.made).args as [Sent];
@@ -258,6 +273,24 @@ describe("a drawing on a still page", () => {
 		);
 	});
 
+	it("GIVEN a button of the page behind it WHEN the cursor goes there, and Escape is pressed THEN it comes back to the drawing, and Escape closes the open note, then the drawing", async () => {
+		const page = await open();
+		const behind = document.body.appendChild(document.createElement("button"));
+		const layer = document.querySelector("[data-page-drawing]");
+		// As Tab from the drawing's last button does.
+		behind.focus();
+		assert.ok(layer?.contains(document.activeElement));
+		behind.remove();
+
+		await page.drag([20, 20], [150, 60]);
+		await page.screen.findByLabelText("Your note on 1");
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(page.screen.queryByLabelText("Your note on 1"), null));
+		assert.deepEqual(page.closed, []);
+		await page.user.keyboard("{Escape}");
+		assert.deepEqual(page.closed, ["closed"]);
+	});
+
 	it("GIVEN a click where nothing is, and a box WHEN the box is taken back THEN no mark is left", async () => {
 		const page = await open();
 		await page.drag([220, 20], [220, 20]);
@@ -275,11 +308,15 @@ type Sent = { readonly requestId: string; readonly parts: [string, Mention, stri
 
 function Layer({
 	still,
+	picture,
 	session,
+	onClose,
 	onSent,
 }: {
-	readonly still: StillPage;
+	readonly still: StillGround;
+	readonly picture: HTMLCanvasElement;
 	readonly session: SessionId;
+	readonly onClose: () => void;
 	readonly onSent: (session: string) => void;
 }): ReactNode {
 	const [drawing, setDrawing] = useState<Drawing>({
@@ -294,9 +331,11 @@ function Layer({
 		<DrawLayer
 			drawing={drawing}
 			onChange={(change) => setDrawing((now) => ({ ...now, ...change }))}
-			onClose={() => {}}
+			onClose={onClose}
+			onSending={() => {}}
 			onSent={onSent}
 			onThrowAway={() => {}}
+			picture={picture}
 			still={still}
 		/>
 	);

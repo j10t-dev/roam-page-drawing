@@ -5,6 +5,7 @@ export const messages = drawingPlugin.messages({
 	en: {
 		draw: "Draw on this page",
 		drawAgain: "Go on with your drawing",
+		sendingTo: (session: string) => `Sending your drawing to ${session}…`,
 		sentTo: (session: string) => `Drawing sent to ${session}`,
 		failed: (why: string) => `The page couldn’t be held still: ${why}`,
 		heldPage: "The page, held still. Click a thing on it, or drag to draw.",

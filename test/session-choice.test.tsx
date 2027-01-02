@@ -6,7 +6,8 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { componentOf } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
+import { useOverPage } from "../over-page.ts";
 import { CoordinatorDroid, SessionChoice } from "../session-choice.tsx";
 
 const LONG = { timeout: 30_000 };
@@ -96,9 +97,9 @@ const FILLS_THE_PAGE = {
 function Layer({ first, onCancel }: { readonly first: SessionId; readonly onCancel: () => void }): ReactNode {
 	const layer = useRef<HTMLDialogElement>(null);
 	const [session, setSession] = useState(first);
-	useEffect(() => layer.current?.showModal(), []);
+	const overPage = useOverPage(layer, { isShown: true, onEscape: onCancel });
 	return (
-		<dialog onCancel={onCancel} ref={layer} style={FILLS_THE_PAGE}>
+		<dialog ref={layer} style={FILLS_THE_PAGE} {...overPage}>
 			<SessionChoice disabled={false} layer={layer} onChoose={setSession} session={session} />
 		</dialog>
 	);

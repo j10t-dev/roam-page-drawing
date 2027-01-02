@@ -38,10 +38,17 @@
 	background: var(--semantic-color-background-surface);
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-primary);
+	outline: none;
+}
+
+/* While it is sent, the page is free. */
+.layer:not([open], :popover-open) {
+	display: none;
 }
 
 .stage {
 	position: relative;
+	isolation: isolate;
 	flex: 1;
 	min-block-size: 0;
 	margin: var(--semantic-dimension-space-padding-small);
@@ -56,6 +63,17 @@
 	outline: 1px solid var(--semantic-color-border-primary);
 	cursor: crosshair;
 	touch-action: none;
+}
+
+/* The page's own elements under the canvas, until its picture is on it. */
+.copy {
+	position: absolute;
+	z-index: -1;
+	inset-block-start: 0;
+	inset-inline-start: 0;
+	overflow: clip;
+	transform-origin: 0 0;
+	contain: strict;
 }
 
 .panel {

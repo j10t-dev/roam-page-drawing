@@ -18,18 +18,19 @@ import type { Area } from "./part.ts";
 const INK = "#e6007a";
 const EDGE = "#ffffff";
 
-/** Paints `page`, `width` wide on the page's own scale, with `marks` on it. */
+/** Paints `page`, `width` wide on the page's own scale, with `marks` on it; the marks alone without a `page`. */
 export function paint(
 	pen: CanvasRenderingContext2D,
 	{
 		page,
 		width,
 		marks,
-	}: { readonly page: CanvasImageSource; readonly width: number; readonly marks: readonly Mark[] },
+	}: { readonly page: CanvasImageSource | undefined; readonly width: number; readonly marks: readonly Mark[] },
 ): void {
 	const { canvas } = pen;
 	pen.setTransform(1, 0, 0, 1, 0, 0);
-	pen.drawImage(page, 0, 0, canvas.width, canvas.height);
+	if (page === undefined) pen.clearRect(0, 0, canvas.width, canvas.height);
+	else pen.drawImage(page, 0, 0, canvas.width, canvas.height);
 	const scale = canvas.width / width;
 	pen.setTransform(scale, 0, 0, scale, 0, 0);
 	// The lines of all marks, then all notes, then all numbers: what is read lies on top.
@@ -88,11 +89,11 @@ export function paintPointedAt(
 
 /** The picture that is sent: `page`, `width` wide on its own scale, with `marks` on it, cut to `sent`. */
 export function drawnPicture(
-	page: HTMLImageElement,
+	page: HTMLCanvasElement,
 	{ width, marks, sent }: { readonly width: number; readonly marks: readonly Mark[]; readonly sent: Area },
 ): HTMLCanvasElement {
-	const scale = page.naturalWidth / width;
-	const whole = canvasOf(page.naturalWidth, page.naturalHeight);
+	const scale = page.width / width;
+	const whole = canvasOf(page.width, page.height);
 	paint(whole, { page, width, marks });
 	const cut = canvasOf(Math.ceil(sent.width * scale), Math.ceil(sent.height * scale));
 	cut.drawImage(whole.canvas, -sent.left * scale, -sent.top * scale);

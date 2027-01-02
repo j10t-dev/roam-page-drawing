@@ -7,17 +7,22 @@ import { mentionPart } from "@earendil-works/pi-roam/v1/mentions";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { ErrorLine, useAction, useHeld, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
-import type { ReactNode, Ref } from "react";
+import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import { attachPicture } from "./attach-picture.ts";
 import { NotesMention, type SentNotes } from "./contract.ts";
 import styles from "./draw-layer.module.css";
 import { messages } from "./messages.ts";
+import { painted } from "./painted.ts";
 
 const INFO = ["info"] as const;
 const PICTURE = "drawing on the page.png";
 
-/** The button for `session`, which `button` holds. The message is `sentence`, the list of `notes`, `details` and
- * `picture`, the last two made when it is pressed; `onSent` gets the session's name. */
+/**
+ * The button for `session`, which `button` holds. The message is `sentence`, the list of `notes`, `details` and
+ * `picture`, the last two made when it is sent: once it `isSending` and there is a `picture`. `noPicture` says why there
+ * won't be one. `onSending` gets the session's name at the press, and nothing once it failed; `onSent` gets it when it is
+ * sent.
+ */
 export function SendButton({
 	session,
 	requestId,
@@ -25,6 +30,8 @@ export function SendButton({
 	notes,
 	details,
 	picture,
+	noPicture,
+	isSending,
 	button,
 	onSending,
 	onSent,
@@ -34,9 +41,11 @@ export function SendButton({
 	readonly sentence: string;
 	readonly notes: SentNotes["notes"];
 	readonly details: () => string;
-	readonly picture: () => Promise<Blob>;
+	readonly picture: (() => Promise<Blob>) | undefined;
+	readonly noPicture: string | undefined;
+	readonly isSending: boolean;
 	readonly button: Ref<HTMLButtonElement>;
-	readonly onSending: (sending: boolean) => void;
+	readonly onSending: (session: string | undefined) => void;
 	readonly onSent: (session: string) => void;
 }): ReactNode {
 	const { t } = useMessages(messages);
@@ -63,9 +72,10 @@ export function SendButton({
 	})();
 
 	const sendAll = async (): Promise<void> => {
-		if (send === undefined || plain === undefined || machine === undefined) return;
-		onSending(true);
+		if (send === undefined || plain === undefined || machine === undefined || picture === undefined) return;
 		const result = await action.run(async (context) => {
+			// The page is free first.
+			await painted();
 			const attached = await attachPicture(
 				await picture(),
 				{ files: plain, machine, name: PICTURE, failed: t("notAttached") },
@@ -88,22 +98,33 @@ export function SendButton({
 				context,
 			);
 		});
-		onSending(false);
 		if (result.kind === "done") onSent(name);
+		else onSending(undefined);
 	};
+	const isOut = useRef(false);
+	// After each render, as the picture or the session may only be there by then.
+	useEffect(() => {
+		if (!isSending || isOut.current) return;
+		if (refusal !== undefined || noPicture !== undefined) return onSending(undefined);
+		if (!ready || picture === undefined) return;
+		isOut.current = true;
+		void sendAll().finally(() => {
+			isOut.current = false;
+		});
+	});
 	return (
 		<>
 			<Button
 				data-page-drawing-send=""
 				density="compact"
 				disabled={!ready}
-				onClick={sendAll}
-				pending={action.pending}
+				onClick={() => onSending(name)}
+				pending={isSending}
 				ref={button}
 			>
 				{t("send")}
 			</Button>
-			<ErrorLine text={action.error ?? refusal} />
+			<ErrorLine text={action.error ?? noPicture ?? refusal} />
 			{ready || refusal !== undefined ? null : <span className={styles.quiet}>{t("connecting")}</span>}
 		</>
 	);

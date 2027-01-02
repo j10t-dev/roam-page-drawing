@@ -52,11 +52,13 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 
 ## How it works
 
-- **The picture** is drawn by your browser from a copy of the page's own elements and styles, in about half a second. Nothing asks for permission, and nothing outside the page can be in it. The browser's own screen capture was the other way: Firefox offers only whole windows or screens for it, and browsers on Android don't have it.
+- **At the press** the page's own elements are copied in one go, without what is far out of view, and the copy is what you draw on. So it is there at once, and stays as it was however the page goes on.
+- **The picture** is drawn by your browser from that copy and the page's styles, behind what you draw on, in about half a second. Nothing asks for permission, and nothing outside the page can be in it. The browser's own screen capture was the other way: Firefox offers only whole windows or screens for it, and browsers on Android don't have it.
 - **The names** come from what screen readers use and from the `data-…` attributes Roam gives its parts, read at the same moment.
 - **Notes** on the picture never cover each other or another mark's number. One that has to move away from its mark is tied to its number by a dashed line.
+- **The styles** are read once, when the page has nothing else to do, and kept until it is loaded again.
 - **3D drawings** can often be read only at the moment they are made. So a canvas that reads as empty is made a pixel lower for a moment, read as its program draws it anew, and given its size back.
-- **Widgets:** a page may not look into one. So Roam is asked to run a little code in each open widget, as its agents can: the widget pictures itself and names its parts. Nothing in it is changed. What it answers is checked before it is used.
+- **Widgets:** a page may not look into one. So Roam is asked to run a little code in each open widget, as its agents can: the widget pictures itself and names its parts. Until it has, its place is an empty box, and a click on it then means the thing that turns out to be there. Nothing in it is changed. What it answers is checked before it is used.
 - **Ticks** are kept on Pi's server with the session, and go with it. Only the agents of the session you sent the notes to can tick them off.
 - **Until you send it,** a drawing is kept in your browser alone. Sent, its picture is an attachment like any other, on the machine the session works on.
 
@@ -66,6 +68,8 @@ The names in code are attributes in Roam's own markup. An agent that searches Ro
 - A 3D drawing is missing from the picture if its program doesn't draw again when its canvas changes size, and isn't drawing all the time. The 3D view of `j10t.viewer-3d` does.
 - With more notes than there is room for, one lies on another.
 - The picture can differ from the page by a pixel here and there. Animations stand still at their end.
+- While a drawing is being sent, the button opens no new one.
+- What you draw in the first second is kept for a reload once the picture is there. Until then the browser asks before it leaves the page; an update of this plugin in that second loses it.
 - A session that works on no machine can't take a picture.
 - In a new chat you can draw on a photo once the first message is sent: before that, Roam has not put the photo on a machine yet.
 - What you drew on a photo and didn't use is kept until you reload or close the page. Photos are JPEG, PNG and WebP files; the marked one is a JPEG of at most 4096 pixels.

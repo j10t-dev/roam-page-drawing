@@ -23,6 +23,7 @@ import {
 	shortPlace,
 	widerThing,
 } from "./drawing.ts";
+import { type HeldCopy, HeldCopyView } from "./held-copy.tsx";
 import { anchorOf, areaBetween, type Drawn, drawnTo, isBlank, noteSpot, startedMark } from "./marks.ts";
 import { messages } from "./messages.ts";
 import { paint, paintPointedAt, paintUnsent } from "./paint.ts";
@@ -40,13 +41,15 @@ type Stroke =
 	| { readonly kind: "part"; readonly from: Point; readonly to: Point };
 
 /**
- * `picture` with `marks` on it, to draw more with `tool`. The note on the one numbered `writing` is open. What lies
+ * `picture` with `marks` on it, to draw more with `tool`; until it is there, `copy` in its place. The note on the one numbered `writing` is open. What lies
  * outside `sent` is dimmed.
  */
 export function PictureStage({
 	label,
 	ground,
 	picture,
+	size,
+	copy,
 	marks,
 	writing,
 	tool,
@@ -58,7 +61,10 @@ export function PictureStage({
 }: {
 	readonly label: string;
 	readonly ground: Ground;
-	readonly picture: HTMLImageElement | undefined;
+	readonly picture: HTMLCanvasElement | undefined;
+	/** How large the picture is or will be. */
+	readonly size: { readonly width: number; readonly height: number };
+	readonly copy: HeldCopy | undefined;
 	readonly marks: readonly Mark[];
 	readonly writing: number | undefined;
 	readonly tool: Tool;
@@ -77,7 +83,7 @@ export function PictureStage({
 
 	useEffect(() => {
 		const pen = canvas.current?.getContext("2d");
-		if (!pen || picture === undefined) return;
+		if (!pen || (picture === undefined && copy === undefined)) return;
 		paint(pen, {
 			page: picture,
 			width: ground.width,
@@ -178,7 +184,7 @@ export function PictureStage({
 			<canvas
 				aria-label={label}
 				className={styles.page}
-				height={picture?.naturalHeight ?? ground.height}
+				height={size.height}
 				// An open note keeps the cursor while its thing is clicked again.
 				onMouseDown={(event) => event.preventDefault()}
 				onPointerCancel={(event) => event.isPrimary && setStroke(undefined)}
@@ -188,13 +194,15 @@ export function PictureStage({
 				onPointerUp={release}
 				ref={canvas}
 				role="img"
-				width={picture?.naturalWidth ?? ground.width}
+				width={size.width}
 			/>
+			{/* After the canvas, which it measures as it comes; it lies under it all the same. */}
+			{picture === undefined && copy !== undefined ? <HeldCopyView canvas={canvas} copy={copy} /> : null}
 			{written === undefined || writing === undefined ? null : (
 				<NoteBox
 					canvas={canvas}
 					// Each opens with the cursor in it, also one that went along to another thing.
-					key={`${writing} ${anchorOf(written).left} ${anchorOf(written).top}`}
+					key={`${writing} ${written.kind === "thing" ? `${written.at.x} ${written.at.y}` : ""}`}
 					mark={written}
 					number={writing + 1}
 					onKeep={() => onWriting(undefined)}

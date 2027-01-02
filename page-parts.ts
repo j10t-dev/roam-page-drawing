@@ -18,7 +18,12 @@ export function namedParts(document: Document): {
 	const visit = (element: Element, seen: Area, within: number | null): void => {
 		const style = getComputedStyle(element);
 		// Drawn by its content alone, an element counts as not visible, yet its content is.
-		if (style.display !== "contents" && !element.checkVisibility({ visibilityProperty: true })) return;
+		// Nor is anything in a row of a long chat that the browser leaves out as far from the window.
+		if (
+			style.display !== "contents" &&
+			!element.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true })
+		)
+			return;
 		const box = element.getBoundingClientRect();
 		const area = overlap(seen, box);
 		let around = within;
@@ -217,12 +222,59 @@ function nameOf(element: Element, display: string): string {
 		element.getAttribute("alt") ??
 		element.getAttribute("placeholder") ??
 		"";
-	// As they are seen: with a space where a new line starts.
-	const seen = element instanceof HTMLElement ? element.innerText : (element.textContent ?? "");
-	const label = own === "" && !HOLDERS.has(kind) ? seen : own;
+	const label = own === "" && !HOLDERS.has(kind) ? firstWords(element) : own;
 	const words = [...label.replace(/\s+/g, " ").replaceAll('"', "'").trim()];
 	if (words.length === 0) return "";
 	return `${kind} "${words.length > 60 ? `${words.slice(0, 59).join("")}…` : words.join("")}"`;
+}
+
+/** What has words of its own that nobody sees there. */
+const UNREAD = new Set(["canvas", "desc", "iframe", "metadata", "textarea", "title", "video"]);
+/** More than a name takes, whatever white space is in it. */
+const ENOUGH = 200;
+
+/**
+ * The words in `element` as they are seen, with a space where a new line starts: `innerText`, which reads all of a long
+ * message each time, up to what a name needs.
+ */
+function firstWords(element: Element): string {
+	let words = "";
+	const space = (): void => {
+		if (!words.endsWith(" ")) words += " ";
+	};
+	const read = (node: Node, style: CSSStyleDeclaration): void => {
+		if (node instanceof Text) {
+			if (style.visibility === "visible") words += inCase(node.data.replace(/\s+/g, " "), style.textTransform);
+			return;
+		}
+		if (!(node instanceof Element) || UNREAD.has(node.localName)) return;
+		const own = node === element ? style : getComputedStyle(node);
+		const isContents = own.display === "contents";
+		if (!isContents && !node.checkVisibility()) return;
+		const isApart = !(isContents || own.display.startsWith("inline")) || node.localName === "br";
+		if (isApart) space();
+		const isFolded = node instanceof HTMLDetailsElement && !node.open;
+		for (const child of isFolded ? node.querySelectorAll(":scope > summary") : node.childNodes) {
+			if (words.length > ENOUGH) return;
+			read(child, own);
+		}
+		if (isApart) space();
+	};
+	read(element, getComputedStyle(element));
+	return words;
+}
+
+function inCase(text: string, transform: string): string {
+	switch (transform) {
+		case "uppercase":
+			return text.toUpperCase();
+		case "lowercase":
+			return text.toLowerCase();
+		case "capitalize":
+			return text.replace(/(?<![\p{L}\p{N}'’])\p{L}/gu, (letter) => letter.toUpperCase());
+		default:
+			return text;
+	}
 }
 
 /** The attributes of Roam's component library, which say nothing about which part it is. */

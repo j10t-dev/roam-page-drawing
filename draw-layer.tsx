@@ -5,9 +5,12 @@ import { Button, IconButton, SegmentedControl, TextArea } from "@earendil-works/
 import { CloseIcon, DeleteIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import styles from "./draw-layer.module.css";
-import { type Drawing, drawingMessage, listedNotes, type Mark, type StillPage, sentArea } from "./drawing.ts";
+import { type Drawing, drawingMessage, listedNotes, type Mark, type StillGround, sentArea } from "./drawing.ts";
+import type { HeldCopy } from "./held-copy.tsx";
 import { isBlank } from "./marks.ts";
 import { messages } from "./messages.ts";
+import { useOverPage } from "./over-page.ts";
+import { sizeOfPicture } from "./page-picture.ts";
 import { drawnPicture, fileOf, widthOfWords } from "./paint.ts";
 import type { Area } from "./part.ts";
 import { isEnter, MarkList, PictureStage, type Tool } from "./picture-stage.tsx";
@@ -17,25 +20,38 @@ import { SessionChoice } from "./session-choice.tsx";
 const TOOLS = ["box", "arrow", "line", "words"] as const;
 const SHOWS = ["aroundMarks", "page", "chosen"] as const;
 
-/** The drawing on `still`. `onSent` gets the name of the session it went to. */
+/**
+ * The drawing on `still`, of which `picture` is the picture; until that is there, `copy` stands in its place. Once Send is
+ * pressed the page is free: this hides, and comes back if it couldn't be sent. `onSending` and `onSent` get the name of
+ * the session it goes to.
+ */
 export function DrawLayer({
 	still,
+	picture,
+	noPicture,
+	copy,
 	drawing,
 	onChange,
 	onClose,
 	onThrowAway,
+	onSending,
 	onSent,
 }: {
-	readonly still: StillPage;
+	readonly still: StillGround;
+	readonly picture: HTMLCanvasElement | undefined;
+	/** Why there is no picture yet and none will come, until `onSending` asks for it again. */
+	readonly noPicture?: string | undefined;
+	readonly copy?: HeldCopy | undefined;
 	readonly drawing: Drawing;
 	readonly onChange: (change: Partial<Omit<Drawing, "requestId">>) => void;
 	readonly onClose: () => void;
 	readonly onThrowAway: () => void;
+	readonly onSending: (session: string | undefined) => void;
 	readonly onSent: (session: string) => void;
 }): ReactNode {
 	const { t } = useMessages(messages);
 	const dialog = useRef<HTMLDialogElement>(null);
-	const page = usePicture(still.picture);
+	const size = picture ?? sizeOfPicture(still);
 	const [tool, setTool] = useState<Tool>("box");
 	const [writing, setWriting] = useState<number>();
 	const [sending, setSending] = useState(false);
@@ -46,20 +62,13 @@ export function DrawLayer({
 
 	const sent = sentArea({ marks, shows }, still, widthOfWords);
 
-	useEffect(() => dialog.current?.showModal(), []);
+	const overPage = useOverPage(dialog, {
+		isShown: !sending,
+		onEscape: () => (writing === undefined ? onClose() : setWriting(undefined)),
+	});
 	const onMarks = (next: Mark[]): void => onChange({ marks: next });
 	return (
-		<dialog
-			aria-label={t("draw")}
-			className={styles.layer}
-			data-page-drawing=""
-			onCancel={(event) => {
-				event.preventDefault();
-				if (writing !== undefined) setWriting(undefined);
-				else if (!sending) onClose();
-			}}
-			ref={dialog}
-		>
+		<dialog aria-label={t("draw")} className={styles.layer} data-page-drawing="" ref={dialog} {...overPage}>
 			<PictureStage
 				disabled={sending}
 				ground={still}
@@ -71,8 +80,10 @@ export function DrawLayer({
 					setTool("box");
 				}}
 				onWriting={setWriting}
-				picture={page}
+				picture={picture}
+				copy={copy}
 				sent={sent}
+				size={size}
 				tool={tool}
 				writing={writing}
 			/>
@@ -143,7 +154,7 @@ export function DrawLayer({
 					<MarkList disabled={sending} ground={still} marks={marks} onMarks={onMarks} onWriting={setWriting} />
 				)}
 				<div className={`${styles.row} ${styles.writing}`}>
-					{page === undefined ? null : <Preview marks={marks} page={page} sent={sent} width={still.width} />}
+					<Preview marks={marks} picture={picture} sent={sent} size={size} width={still.width} />
 					<TextArea
 						aria-label={t("sentence")}
 						className={styles.text}
@@ -162,7 +173,7 @@ export function DrawLayer({
 						onChoose={(next) => onChange({ session: next })}
 						session={session}
 					/>
-					{session === null || page === undefined ? (
+					{session === null ? (
 						<Button density="compact" disabled>
 							{t("send")}
 						</Button>
@@ -173,9 +184,18 @@ export function DrawLayer({
 							details={() => drawingMessage({ marks, shows }, still, widthOfWords)}
 							notes={listedNotes(marks, still.parts)}
 							sentence={sentence}
-							onSending={setSending}
+							onSending={(name) => {
+								setSending(name !== undefined);
+								onSending(name);
+							}}
+							isSending={sending}
+							noPicture={noPicture}
 							onSent={onSent}
-							picture={() => fileOf(drawnPicture(page, { width: still.width, marks, sent }), "image/png")}
+							picture={
+								picture === undefined
+									? undefined
+									: () => fileOf(drawnPicture(picture, { width: still.width, marks, sent }), "image/png")
+							}
 							requestId={drawing.requestId}
 							session={session}
 						/>
@@ -186,24 +206,27 @@ export function DrawLayer({
 	);
 }
 
-/** The picture that is sent, small. */
+/** The picture that is sent, small; its room, until `picture` is there. */
 function Preview({
-	page,
+	picture,
+	size,
 	width,
 	marks,
 	sent,
 }: {
-	readonly page: HTMLImageElement;
+	readonly picture: HTMLCanvasElement | undefined;
+	readonly size: { readonly width: number };
 	readonly width: number;
 	readonly marks: readonly Mark[];
 	readonly sent: Area;
 }): ReactNode {
 	const { t } = useMessages(messages);
 	const canvas = useRef<HTMLCanvasElement>(null);
-	const scale = page.naturalWidth / width;
+	const scale = size.width / width;
 	useEffect(() => {
+		if (picture === undefined) return;
 		const pen = canvas.current?.getContext("2d");
-		pen?.drawImage(drawnPicture(page, { width, marks, sent }), 0, 0);
+		pen?.drawImage(drawnPicture(picture, { width, marks, sent }), 0, 0);
 	});
 	return (
 		<canvas
@@ -216,21 +239,4 @@ function Preview({
 			width={Math.ceil(sent.width * scale)}
 		/>
 	);
-}
-
-/** The picture at `address`, once it can be drawn. */
-function usePicture(address: string): HTMLImageElement | undefined {
-	const [picture, setPicture] = useState<HTMLImageElement>();
-	useEffect(() => {
-		let wanted = true;
-		const image = new Image();
-		image.src = address;
-		void image.decode().then(() => {
-			if (wanted) setPicture(image);
-		});
-		return () => {
-			wanted = false;
-		};
-	}, [address]);
-	return picture;
 }

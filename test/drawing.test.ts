@@ -8,6 +8,7 @@ import {
 	drawingMessage,
 	listedNotes,
 	type Mark,
+	marksAmong,
 	sentArea,
 	shortPlace,
 	widerThing,
@@ -219,6 +220,31 @@ describe("the thing a click means", () => {
 });
 
 describe("what is inside a frame", () => {
+	it("GIVEN clicks on a widget before it told its parts WHEN it has THEN each means the thing in it, with its note, and one that took more stays", () => {
+		const before = [
+			part('main area "Chat"', "", [0, 0, 500, 500], null),
+			part('widget "Tracker"', "", [100, 100, 300, 300], 0),
+		];
+		const inside = [part('button "Add"', "", [10, 10, 80, 30], null)];
+		const after = withInside(before, {
+			frame: 1,
+			corner: { left: 100, top: 100 },
+			name: 'widget "Tracker"',
+			mark: "w1",
+			inside,
+		});
+		const clicked = clickedThing({ x: 120, y: 120 }, before);
+		assert.ok(clicked);
+		const first: Mark = { ...clicked, text: "Blue" };
+		const wider: Mark = { ...widerThing(clicked, before), text: "All" };
+		const box: Mark = { kind: "box", from: { x: 110, y: 110 }, to: { x: 130, y: 130 }, text: "" };
+
+		const marks = marksAmong(after, { marks: [first, wider, box], before });
+
+		const button = { kind: "thing", at: { x: 120, y: 120 }, name: 'button "Add"', text: "Blue" };
+		assert.deepEqual(marks, [{ ...button, area: { left: 110, top: 110, width: 80, height: 30 } }, wider, box]);
+	});
+
 	it("GIVEN a widget's own parts, one scrolled out of it WHEN they are put in THEN they stand where the page shows them, and the other is left out", () => {
 		const page = [
 			part('sidebar "Projects"', "", [0, 0, 300, 800], null),
